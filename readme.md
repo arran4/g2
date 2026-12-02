@@ -169,6 +169,7 @@ g2 ebuild <subcommand>
 * `check-exists <ebuildDir> <version>`: Determine if any revision of a given version exists, returning exit code 0 if found and 1 if not.
 * `next-revision [--inspect <new_ebuild_file>] <ebuildDir> <version>`: Generate the next revision name and optionally inspect contents for changes (preserving Bash heredocs and quoted strings).
 * `upsert --dir <ebuildDir> --package <pkgName> [--version <version>] [--ignore-comments] [--overwrite] [--overwrite-if-invalid] [new_version|bump_type] [filename|-]`: Safely create, reuse, bump, repair, or overwrite an ebuild revision.
+* `deduplicate [--dry-run] [--format text|json] [--mode ci|strict] [--master-repo name=path,...] [--repos-conf path] [--use-portage] [targets...]`: Safely deduplicate superseded ebuilds, obsolete Manifest entries, and stale cache entries, deferring packages with uncertain retained sources without deleting files.
 
 **Example Usage:**
 
