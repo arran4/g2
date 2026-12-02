@@ -164,6 +164,7 @@ g2 ebuild <subcommand>
 * `query <ebuild_file> --key <key> [--format lines]`: Query specific fields from a parsed ebuild.
 * `check-exists <ebuildDir> <version>`: Determine if any revision of a given version exists, returning exit code 0 if found and 1 if not.
 * `next-revision [--inspect <new_ebuild_file>] <ebuildDir> <version>`: Generate the next revision name and optionally inspect contents for changes.
+* `deduplicate [--dry-run] [--format text|json] [--mode ci|strict] [--master-repo name=path,...] [--repos-conf path] [--use-portage] [targets...]`: Safely deduplicate superseded ebuilds, obsolete Manifest entries, and stale cache entries, deferring packages with uncertain retained sources without deleting files.
 
 **Example Usage:**
 
