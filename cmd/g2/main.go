@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -259,42 +260,6 @@ func (cfg *MainArgConfig) cmdManifest(args []string) error {
 	case "verify":
 		verifyArgs := fs.Args()[1:]
 		hashes := getHashes()
-		if len(verifyArgs) > 0 {
-			target := verifyArgs[len(verifyArgs)-1] // Last arg should be target
-			if !strings.HasPrefix(target, "-") {
-				dir := target
-				if !strings.HasSuffix(dir, "/") {
-					// We might be passing a directory or file. Let's make sure we find the repo root properly.
-					if filepath.Base(target) == "Manifest" {
-						dir = filepath.Dir(target)
-					}
-				}
-
-				// Keep going up until we find metadata/layout.conf or hit root
-				currentDir, _ := filepath.Abs(dir)
-				var layoutConfPath string
-				for {
-					candidate := filepath.Join(currentDir, "metadata", "layout.conf")
-					if _, err := os.Stat(candidate); err == nil {
-						layoutConfPath = candidate
-						break
-					}
-					parent := filepath.Dir(currentDir)
-					if parent == currentDir {
-						break // Root reached
-					}
-					currentDir = parent
-				}
-
-				if layoutConfPath != "" {
-					if lc, err := g2.ParseLayoutConf(layoutConfPath); err == nil {
-						if manifestHashes := lc.GetValuesAsSlice("manifest-hashes"); len(manifestHashes) > 0 {
-							hashes = manifestHashes
-						}
-					}
-				}
-			}
-		}
 		if err := config.cmdVerify(verifyArgs, hashes); err != nil {
 			return fmt.Errorf("verify manifest: %w", err)
 		}
@@ -357,140 +322,195 @@ func DownloadAndCreateManifestEntry(url, filename string, hashes []string) (*g2.
 }
 
 var atomicWriteManifest = g2.AtomicWriteManifest
+var manifestFetcher g2.ManifestFetcher = g2.DefaultManifestFetcher{}
+
+func resolveManifestHashesForTarget(target string, fallback []string) []string {
+	dir := target
+	if filepath.Base(target) == "Manifest" {
+		dir = filepath.Dir(target)
+	}
+	currentDir, err := filepath.Abs(dir)
+	if err != nil {
+		return fallback
+	}
+	for {
+		candidate := filepath.Join(currentDir, "metadata", "layout.conf")
+		if _, err := os.Stat(candidate); err == nil {
+			if lc, err := g2.ParseLayoutConf(candidate); err == nil {
+				if manifestHashes := lc.GetValuesAsSlice("manifest-hashes"); len(manifestHashes) > 0 {
+					return manifestHashes
+				}
+			}
+			break
+		}
+		parent := filepath.Dir(currentDir)
+		if parent == currentDir {
+			break
+		}
+		currentDir = parent
+	}
+	return fallback
+}
+
+type manifestVerifyTargetReport struct {
+	Target string                      `json:"target"`
+	Status string                      `json:"status"`
+	Check  g2.ManifestCheckLevel       `json:"check"`
+	Result *g2.ManifestReconcileResult `json:"result,omitempty"`
+	Error  string                      `json:"error,omitempty"`
+}
 
 func (cfg *CmdManifestArgConfig) cmdVerify(args []string, hashes []string) error {
 	fs := flag.NewFlagSet("verify", flag.ExitOnError)
-	fix := fs.Bool("fix", false, "Force fix missing manifest entries")
+	check := fs.String("check", string(g2.ManifestCheckEntries), "Verification depth: entries or content")
+	fix := fs.Bool("fix", false, "Force fix missing manifest entries (or repair content mismatches with --check=content)")
 	clean := fs.Bool("clean", false, "Clean up unused manifest entries")
+	format := fs.String("format", "text", "Output format: text or json")
 
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
+	checkLevel, err := g2.ParseManifestCheckLevel(*check)
+	if err != nil {
+		return err
+	}
+	if *format != "text" && *format != "json" {
+		return fmt.Errorf("invalid format %q (want text or json)", *format)
+	}
+
 	if fs.NArg() < 1 {
-		return fmt.Errorf("usage: verify [--fix] [--clean] <manifestFileOrDir>")
+		return fmt.Errorf("usage: verify [--check entries|content] [--fix] [--clean] [--format text|json] <manifestFileOrDir> [<manifestFileOrDir>...]")
 	}
 
-	target := fs.Arg(0)
-	var manifestPath, directory string
-	info, err := os.Stat(target)
-	if err != nil {
-		return fmt.Errorf("stat target: %w", err)
+	verifyMode := g2.VerifyContentNone
+	if checkLevel == g2.ManifestCheckContent {
+		verifyMode = g2.VerifyContentAll
 	}
 
-	if info.IsDir() {
-		directory = target
-		manifestPath = filepath.Join(target, "Manifest")
-	} else {
-		manifestPath = target
-		directory = filepath.Dir(target)
-	}
+	var reports []manifestVerifyTargetReport
+	var errs []string
 
-	log.Printf("Processing directory: %s", directory)
-
-	manifest, err := g2.ParseManifest(manifestPath)
-	if err != nil {
-		return fmt.Errorf("reading manifest: %w", err)
-	}
-
-	entries, err := os.ReadDir(directory)
-	if err != nil {
-		return fmt.Errorf("reading directory: %w", err)
-	}
-
-	foundFiles := make(map[string]bool)
-	sysFS := os.DirFS(directory)
-
-	type MissingEntry struct {
-		URL      string
-		Filename string
-	}
-	var missing []MissingEntry
-	uncertain := false
-
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".ebuild") {
+	for _, target := range fs.Args() {
+		var manifestPath, directory string
+		info, err := os.Stat(target)
+		if err != nil {
+			msg := fmt.Sprintf("stat target %s: %v", target, err)
+			errs = append(errs, msg)
+			reports = append(reports, manifestVerifyTargetReport{
+				Target: target,
+				Status: "error",
+				Check:  checkLevel,
+				Error:  msg,
+			})
 			continue
 		}
 
-		ebuildName := entry.Name()
-		foundFiles[ebuildName] = true
-
-		if manifestEntry := manifest.GetEntry(ebuildName); manifestEntry == nil {
-			log.Printf("    MISSING in manifest: %s", ebuildName)
+		if info.IsDir() {
+			directory = target
+			manifestPath = filepath.Join(target, "Manifest")
+		} else {
+			manifestPath = target
+			directory = filepath.Dir(target)
 		}
 
-		e, err := g2.ParseEbuild(sysFS, ebuildName, g2.ParseFull)
+		log.Printf("Processing directory: %s (check=%s)", directory, checkLevel)
+
+		manifest, err := g2.ParseManifest(manifestPath)
 		if err != nil {
-			log.Printf("  Uncertain %s: Could not parse ebuild: %v", ebuildName, err)
-			uncertain = true
+			msg := fmt.Sprintf("reading manifest %s: %v", manifestPath, err)
+			errs = append(errs, msg)
+			reports = append(reports, manifestVerifyTargetReport{
+				Target: target,
+				Status: "error",
+				Check:  checkLevel,
+				Error:  msg,
+			})
 			continue
 		}
 
-		if !e.IsSrcUriAuthoritative() {
-			log.Printf("  Uncertain %s: sources incomplete or not authoritative", ebuildName)
-			uncertain = true
-		}
+		targetHashes := resolveManifestHashesForTarget(target, hashes)
+		res, recErr := g2.ReconcileManifest(g2.ReconcileManifestOptions{
+			FS:               os.DirFS(directory),
+			Dir:              ".",
+			ExistingManifest: manifest,
+			Hashes:           targetHashes,
+			VerifyContent:    verifyMode,
+			Fix:              *fix,
+			Clean:            *clean,
+			Fetcher:          manifestFetcher,
+		})
 
-		for _, uri := range e.SrcUri {
-			foundFiles[uri.Filename] = true
-
-			if entry := manifest.GetEntry(uri.Filename); entry != nil {
-				// exists
-			} else {
-				log.Printf("    MISSING in manifest: %s (URL: %s)", uri.Filename, uri.URL)
-				missing = append(missing, MissingEntry{URL: uri.URL, Filename: uri.Filename})
+		if res != nil {
+			for _, u := range res.UncertainEbuilds {
+				log.Printf("  Uncertain %s: sources incomplete or not authoritative", u)
+			}
+			for _, m := range res.Missing {
+				log.Printf("    MISSING in manifest: %s (URL: %s)", m.Filename, m.URL)
+			}
+			for _, e := range res.Extra {
+				log.Printf("    EXTRA in manifest: %s", e)
+			}
+			for _, v := range res.ValidationIssues {
+				log.Printf("    INVALID in manifest: %s", v.Message)
+			}
+			for _, c := range res.Conflicts {
+				log.Printf("    CONFLICT in manifest: %s", c.Message)
+			}
+			for _, mm := range res.ContentMismatches {
+				log.Printf("    MISMATCH in manifest: %s", mm.Message)
 			}
 		}
-	}
 
-	if uncertain {
-		if *fix || *clean {
-			return fmt.Errorf("aborting: source resolution is incomplete or uncertain")
+		if recErr != nil {
+			errs = append(errs, recErr.Error())
+			reports = append(reports, manifestVerifyTargetReport{
+				Target: target,
+				Status: "error",
+				Check:  checkLevel,
+				Result: res,
+				Error:  recErr.Error(),
+			})
+			continue
 		}
-	}
 
-	manifestModified := false
-
-	if *fix {
-		for _, m := range missing {
-			log.Printf("    Upserting: %s -> %s", m.URL, m.Filename)
-			newEntry, err := DownloadAndCreateManifestEntry(m.URL, m.Filename, hashes)
-			if err != nil {
-				return fmt.Errorf("aborting: error updating manifest for %s: %w", m.URL, err)
-			}
-			manifest.AddOrReplace(newEntry)
-			manifestModified = true
-		}
-	}
-
-	for _, entry := range manifest.Entries {
-		if entry.Type == "DIST" || entry.Type == "EBUILD" {
-			if !foundFiles[entry.Filename] {
-				log.Printf("    EXTRA in manifest: %s", entry.Filename)
-			}
-		}
-	}
-
-	if *clean {
-		var filesToRemove []string
-		for _, entry := range manifest.Entries {
-			if (entry.Type == "DIST" || entry.Type == "EBUILD") && !foundFiles[entry.Filename] {
-				filesToRemove = append(filesToRemove, entry.Filename)
+		if res.Modified {
+			if err := atomicWriteManifest(manifestPath, res.Manifest); err != nil {
+				msg := fmt.Sprintf("writing manifest %s: %v", manifestPath, err)
+				errs = append(errs, msg)
+				reports = append(reports, manifestVerifyTargetReport{
+					Target: target,
+					Status: "error",
+					Check:  checkLevel,
+					Result: res,
+					Error:  msg,
+				})
+				continue
 			}
 		}
-		for _, filename := range filesToRemove {
-			manifest.Remove(filename)
-			manifestModified = true
+
+		status := "verified"
+		if res.Modified {
+			status = "updated"
 		}
+		reports = append(reports, manifestVerifyTargetReport{
+			Target: target,
+			Status: status,
+			Check:  checkLevel,
+			Result: res,
+		})
 	}
 
-	if manifestModified {
-		manifest.Sort()
-		err = atomicWriteManifest(manifestPath, manifest)
+	if *format == "json" {
+		b, err := json.MarshalIndent(reports, "", "  ")
 		if err != nil {
-			return fmt.Errorf("writing manifest: %w", err)
+			return fmt.Errorf("marshaling verify output: %w", err)
 		}
+		fmt.Println(string(b))
+	}
+
+	if len(errs) > 0 {
+		return fmt.Errorf("%s", strings.Join(errs, "; "))
 	}
 
 	return nil
