@@ -262,3 +262,53 @@ func TestEbuildUpsert_WithExplicitVersionBumpType(t *testing.T) {
 		t.Fatalf("Expected %s to be created", newFile)
 	}
 }
+
+func TestEbuildUpsert_OverwriteIfInvalidAndOverwrite(t *testing.T) {
+	dir := t.TempDir()
+	brokenPath := filepath.Join(dir, "dummy-1.2.ebuild")
+	if err := os.WriteFile(brokenPath, []byte("EAPI=8\nif true; then\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	candPath := filepath.Join(dir, "cand.ebuild")
+	validReplacement := "EAPI=8\nDESCRIPTION=\"Repaired\"\nSLOT=\"0\"\n"
+	if err := os.WriteFile(candPath, []byte(validReplacement), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := &CmdEbuildArgConfig{}
+	if err := cfg.cmdEbuildUpsert([]string{
+		"--dir", dir,
+		"--package", "dummy",
+		"--version", "1.2",
+		"--overwrite-if-invalid",
+		candPath,
+	}); err != nil {
+		t.Fatalf("cmdEbuildUpsert --overwrite-if-invalid failed: %v", err)
+	}
+
+	repairedBytes, err := os.ReadFile(brokenPath)
+	if err != nil || string(repairedBytes) != validReplacement {
+		t.Fatalf("expected %s to be repaired in place, got %q (err=%v)", brokenPath, string(repairedBytes), err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "dummy-1.2-r1.ebuild")); !os.IsNotExist(err) {
+		t.Fatalf("expected no revision bump when repairing invalid ebuild")
+	}
+
+	// Now valid ebuild exists -> --overwrite-if-invalid must bump to -r1 instead of overwriting!
+	candPath2 := filepath.Join(dir, "cand2.ebuild")
+	if err := os.WriteFile(candPath2, []byte("EAPI=8\nDESCRIPTION=\"Changed\"\nSLOT=\"0\"\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.cmdEbuildUpsert([]string{
+		"--dir", dir,
+		"--package", "dummy",
+		"--version", "1.2",
+		"--overwrite-if-invalid",
+		candPath2,
+	}); err != nil {
+		t.Fatalf("cmdEbuildUpsert second call failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "dummy-1.2-r1.ebuild")); err != nil {
+		t.Fatalf("expected dummy-1.2-r1.ebuild to be created when existing is valid: %v", err)
+	}
+}
