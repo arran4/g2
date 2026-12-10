@@ -53,7 +53,7 @@ func TestReconcileManifest_EntryVsContentAndHTTPCounts(t *testing.T) {
 		requestCount.Store(0)
 		requestedPaths = nil
 		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, "foo-1.0.ebuild"), []byte(fmt.Sprintf("EAPI=8\nDESCRIPTION=\"foo\"\nSLOT=\"0\"\nSRC_URI=\"%s/good.tar.gz\"\n", ts.URL)), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "foo-1.0.ebuild"), fmt.Appendf(nil, "EAPI=8\nDESCRIPTION=\"foo\"\nSLOT=\"0\"\nSRC_URI=\"%s/good.tar.gz\"\n", ts.URL), 0644); err != nil {
 			t.Fatal(err)
 		}
 		m := &Manifest{Entries: []*ManifestEntry{
@@ -84,7 +84,7 @@ func TestReconcileManifest_EntryVsContentAndHTTPCounts(t *testing.T) {
 		requestCount.Store(0)
 		requestedPaths = nil
 		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, "foo-1.0.ebuild"), []byte(fmt.Sprintf("EAPI=8\nDESCRIPTION=\"foo\"\nSLOT=\"0\"\nSRC_URI=\"%s/good.tar.gz %s/missing.tar.gz\"\n", ts.URL, ts.URL)), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "foo-1.0.ebuild"), fmt.Appendf(nil, "EAPI=8\nDESCRIPTION=\"foo\"\nSLOT=\"0\"\nSRC_URI=\"%s/good.tar.gz %s/missing.tar.gz\"\n", ts.URL, ts.URL), 0644); err != nil {
 			t.Fatal(err)
 		}
 		m := &Manifest{Entries: []*ManifestEntry{
@@ -121,7 +121,7 @@ func TestReconcileManifest_EntryVsContentAndHTTPCounts(t *testing.T) {
 		requestCount.Store(0)
 		requestedPaths = nil
 		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, "foo-1.0.ebuild"), []byte(fmt.Sprintf("EAPI=8\nDESCRIPTION=\"foo\"\nSLOT=\"0\"\nSRC_URI=\"%s/good.tar.gz\"\n", ts.URL)), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "foo-1.0.ebuild"), fmt.Appendf(nil, "EAPI=8\nDESCRIPTION=\"foo\"\nSLOT=\"0\"\nSRC_URI=\"%s/good.tar.gz\"\n", ts.URL), 0644); err != nil {
 			t.Fatal(err)
 		}
 		m := &Manifest{Entries: []*ManifestEntry{
@@ -151,7 +151,7 @@ func TestReconcileManifest_EntryVsContentAndHTTPCounts(t *testing.T) {
 	t.Run("Content mismatch without --fix reports mismatch and does not mutate", func(t *testing.T) {
 		requestCount.Store(0)
 		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, "foo-1.0.ebuild"), []byte(fmt.Sprintf("EAPI=8\nDESCRIPTION=\"foo\"\nSLOT=\"0\"\nSRC_URI=\"%s/mismatch.tar.gz\"\n", ts.URL)), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "foo-1.0.ebuild"), fmt.Appendf(nil, "EAPI=8\nDESCRIPTION=\"foo\"\nSLOT=\"0\"\nSRC_URI=\"%s/mismatch.tar.gz\"\n", ts.URL), 0644); err != nil {
 			t.Fatal(err)
 		}
 		m := &Manifest{Entries: []*ManifestEntry{
@@ -181,7 +181,7 @@ func TestReconcileManifest_EntryVsContentAndHTTPCounts(t *testing.T) {
 
 	t.Run("Content mismatch with --fix repairs staged manifest", func(t *testing.T) {
 		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, "foo-1.0.ebuild"), []byte(fmt.Sprintf("EAPI=8\nDESCRIPTION=\"foo\"\nSLOT=\"0\"\nSRC_URI=\"%s/mismatch.tar.gz\"\n", ts.URL)), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "foo-1.0.ebuild"), fmt.Appendf(nil, "EAPI=8\nDESCRIPTION=\"foo\"\nSLOT=\"0\"\nSRC_URI=\"%s/mismatch.tar.gz\"\n", ts.URL), 0644); err != nil {
 			t.Fatal(err)
 		}
 		m := &Manifest{Entries: []*ManifestEntry{
@@ -217,14 +217,14 @@ func TestReconcileManifest_EntryVsContentAndHTTPCounts(t *testing.T) {
 		b2 := []byte("arm64 blob")
 		s1, b2b1, s512_1 := computeTestHashes(b1)
 		s2, b2b2, s512_2 := computeTestHashes(b2)
-		if err := os.WriteFile(filepath.Join(dir, "foo-1.0.ebuild"), []byte(fmt.Sprintf(`EAPI=8
+		if err := os.WriteFile(filepath.Join(dir, "foo-1.0.ebuild"), fmt.Appendf(nil, `EAPI=8
 DESCRIPTION="multi"
 SLOT="0"
 SRC_URI="
 	amd64? ( %s/a.tar.gz )
 	arm64? ( %s/b.tar.gz )
 "
-`, ts.URL, ts.URL)), 0644); err != nil {
+`, ts.URL, ts.URL), 0644); err != nil {
 			t.Fatal(err)
 		}
 		m := &Manifest{Entries: []*ManifestEntry{
