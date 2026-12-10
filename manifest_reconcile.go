@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -163,7 +164,7 @@ func isSafeManifestFilename(entryType, filename string) bool {
 	if entryType != "AUX" && strings.Contains(filename, "/") {
 		return false
 	}
-	for _, seg := range strings.Split(filename, "/") {
+	for seg := range strings.SplitSeq(filename, "/") {
 		if seg == "" || seg == "." || seg == ".." {
 			return false
 		}
@@ -570,13 +571,7 @@ func ReconcileManifest(opts ReconcileManifestOptions) (*ManifestReconcileResult,
 				reqByFile[uri.Filename] = req
 				orderedFilenames = append(orderedFilenames, uri.Filename)
 			}
-			alreadyURL := false
-			for _, existingURL := range req.urls {
-				if existingURL == uri.URL {
-					alreadyURL = true
-					break
-				}
-			}
+			alreadyURL := slices.Contains(req.urls, uri.URL)
 			if !alreadyURL {
 				req.urls = append(req.urls, uri.URL)
 			}
