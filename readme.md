@@ -86,17 +86,21 @@ g2 manifest -sha256=true upsert-from-url https://example.com/software-1.0.tar.gz
 
 #### `verify`
 
-Verifies the `Manifest` against the actual ebuild files.
+Verifies one or more `Manifest` files against the local `.ebuild` files.
 
-*   `--fix`: Fetches/checksums missing DIST entries and commits only after all prerequisite work succeeds.
-*   `--clean`: Removes obsolete DIST entries as part of the same authoritative reconciliation when source resolution is complete.
+*   `--check <entries|content>` (default: `entries`):
+    *   `entries`: Parses ebuilds, checks required `DIST` coverage, and validates Manifest entry syntax, hash formats, required hashes, and conflicts without downloading already-present entries.
+    *   `content`: Downloads referenced `DIST` files for the targeted package(s) and verifies size and hashes against the Manifest.
+*   `--fix`: Fetches/checksums missing `DIST` entries in `entries` mode (or updates mismatched records in `content` mode) and writes atomically only after validation succeeds.
+*   `--clean`: Removes obsolete `DIST`/`EBUILD` entries when source resolution is complete and authoritative.
+*   `--format <text|json>` (default: `text`): Output format.
 
-Uncertain/incomplete source resolution causes destructive reconciliation (like `--clean` and `--fix` overwriting entries) to be refused without rewriting the Manifest.
+Uncertain/incomplete source resolution causes mutating reconciliation (`--fix` / `--clean`) to abort without rewriting the `Manifest`. Missing entries, structural errors, conflicting records, and content mismatches exit non-zero.
 
 **Usage:**
 
 ```bash
-g2 manifest verify [--fix] [--clean] [location]
+g2 manifest verify [--check entries|content] [--fix] [--clean] [--format text|json] [location...]
 ```
 
 #### `clean`
