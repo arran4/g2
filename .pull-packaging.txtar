@@ -1,0 +1,17 @@
+-- config.json --
+{
+  "license": "GPL-2.0-only",
+  "targets": {
+    "cask": {},
+    "arch": {},
+    "nix": {},
+    "scoop": {},
+    "winget": {},
+    "chocolatey": {},
+    "ebuild-binary": {
+      "category": "app-admin"
+    }
+  }
+}
+-- adoption-blockers.txt --
+Select ARMv6 from the declared ARMv6/v7 builds, discover doc/g2.1 and license from GoReleaser, and verify the native package candidate. Preserve the GPLv2 grant; do not relicense. Validate release graph policy after adding the attachment/finalisation step.
