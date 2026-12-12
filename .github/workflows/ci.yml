@@ -587,7 +587,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Attach package definitions
         if: ${{ !contains(steps.args.outputs.args, '--snapshot') }}
-        uses: arran4/pull-packager@v0.0.14
+        uses: arran4/pull-packager@latest
         with:
           mode: release
           tag: ${{ github.ref_name }}

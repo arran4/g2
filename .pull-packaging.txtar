@@ -9,9 +9,8 @@
     "winget": {},
     "chocolatey": {},
     "ebuild-binary": {
-      "category": "app-admin"
+      "category": "app-admin",
+      "arm-variant": "armv6"
     }
   }
 }
--- adoption-blockers.txt --
-Select ARMv6 from the declared ARMv6/v7 builds, discover doc/g2.1 and license from GoReleaser, and verify the native package candidate. Preserve the GPLv2 grant; do not relicense. Validate release graph policy after adding the attachment/finalisation step.
