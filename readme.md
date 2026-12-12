@@ -170,6 +170,14 @@ g2 ebuild <subcommand>
 * `next-revision [--inspect <new_ebuild_file>] <ebuildDir> <version>`: Generate the next revision name and optionally inspect contents for changes (preserving Bash heredocs and quoted strings).
 * `upsert --dir <ebuildDir> --package <pkgName> [--version <version>] [--ignore-comments] [--overwrite] [--overwrite-if-invalid] [new_version|bump_type] [filename|-]`: Safely create, reuse, bump, repair, or overwrite an ebuild revision.
 * `deduplicate [--dry-run] [--format text|json] [--mode ci|strict] [--master-repo name=path,...] [--repos-conf path] [--use-portage] [targets...]`: Safely deduplicate superseded ebuilds, obsolete Manifest entries, and stale cache entries, deferring packages with uncertain retained sources without deleting files.
+* `install [--repo <dir>] [--atom <cat/pkg>] [--category <cat>] [--manifest <path>] [--metadata <path>] [--verify-content none|new|all] [--overwrite] [--overwrite-if-invalid] [--cache-mode ci|strict|none] [--resolve-eclasses] [--master-repo name=path,...] [--repos-conf path] [--no-repo-discovery] [--use-portage] [--dry-run] [--format text|json] <ebuild_file | - <ebuild_filename>>`: Transactionally validate, select a safe revision, reconcile package `Manifest`, update optional package `metadata.xml`, and update package-scoped `md5-cache`.
+
+#### `ebuild install` Compatibility & Migration
+
+* `g2 ebuild install` is now **package-scoped by default**: it validates the candidate ebuild, `--manifest`, and `--metadata` in memory before touching destination files, propagates Manifest/validation errors strictly, and no longer runs repository-wide `use discover`, `pkg_desc_index`, or whole-repo `cache generate` implicitly.
+* Existing callers that previously relied on whole-repo side effects should run `g2 use discover <repo>`, `g2 pkg-desc-index generate <repo>`, and `g2 cache generate <repo>` explicitly after package installation.
+* `--verify-content=none` (default) trusts valid existing Manifest entries and `--manifest <path>` facts with zero remote verification requests, while still enforcing structural Manifest validation and static ebuild validation.
+* Portage evaluation is opt-in via `--use-portage`. On mid-apply write failures, `g2` stops immediately, exits non-zero, and reports completed/failed/pending mutations without automatic rollback (use `git status` / `git checkout` / `git clean` to recover).
 
 **Example Usage:**
 
