@@ -57,7 +57,7 @@ nfpms:
     homepage: https://github.com/arran4/
     maintainer: Arran Ubels <arran@ubels.com.au>
     description: NA
-    license: Private
+    license: GPL-2.0-only
     formats:
         - apk
         - deb
@@ -72,17 +72,6 @@ nfpms:
         dst: /usr/share/man/man1/g2.1
         file_info:
           mode: 0644
-homebrew_casks:
-  -
-    repository:
-      owner: arran4
-      name: homebrew-tap
-      branch: "{{.ProjectName}}-{{.Version}}"
-      token: "{{ .Env.TAP_GITHUB_TOKEN }}"
-      pull_request:
-        enabled: true
-        draft: false
-    commit_author:
-      name: goreleaserbot
-      email: bot@goreleaser.com
 
+release:
+  draft: true
