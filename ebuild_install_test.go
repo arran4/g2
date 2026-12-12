@@ -83,14 +83,14 @@ func TestInstallEbuild_PackageScopedAndManifestFacts(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		ebuildBytes := []byte(fmt.Sprintf(`EAPI=8
+		ebuildBytes := fmt.Appendf(nil, `EAPI=8
 DESCRIPTION="Demo app"
 HOMEPAGE="https://example.com/demo"
 SRC_URI="%s/app-1.0.tar.gz"
 LICENSE="MIT"
 SLOT="0"
 KEYWORDS="~amd64"
-`, ts.URL))
+`, ts.URL)
 		suppliedManifest := fmt.Sprintf("DIST app-1.0.tar.gz %d BLAKE2B %s SHA512 %s\n", sz, b2b, s512)
 		suppliedMeta := `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
@@ -170,7 +170,7 @@ KEYWORDS="~amd64"
 	t.Run("missing Manifest entry fetches once even under --verify-content=none; 404 leaves destination unchanged", func(t *testing.T) {
 		httpHits.Store(0)
 		repo := setupInstallTestRepo(t, "test-overlay")
-		ebuildBytes := []byte(fmt.Sprintf("EAPI=8\nDESCRIPTION=\"Demo\"\nSLOT=\"0\"\nSRC_URI=\"%s/app-1.0.tar.gz\"\n", ts.URL))
+		ebuildBytes := fmt.Appendf(nil, "EAPI=8\nDESCRIPTION=\"Demo\"\nSLOT=\"0\"\nSRC_URI=\"%s/app-1.0.tar.gz\"\n", ts.URL)
 		res, err := InstallEbuild(InstallEbuildOptions{
 			RepoDir:           repo,
 			Atom:              "app-misc/demo",
@@ -189,7 +189,7 @@ KEYWORDS="~amd64"
 		}
 
 		// 404 missing asset must fail preflight without writing demo-2.0.ebuild.
-		badEbuild := []byte(fmt.Sprintf("EAPI=8\nDESCRIPTION=\"Missing\"\nSLOT=\"0\"\nSRC_URI=\"%s/missing-asset.tar.gz\"\n", ts.URL))
+		badEbuild := fmt.Appendf(nil, "EAPI=8\nDESCRIPTION=\"Missing\"\nSLOT=\"0\"\nSRC_URI=\"%s/missing-asset.tar.gz\"\n", ts.URL)
 		_, err = InstallEbuild(InstallEbuildOptions{
 			RepoDir:           repo,
 			Atom:              "app-misc/demo",
@@ -211,7 +211,7 @@ KEYWORDS="~amd64"
 		if err := os.MkdirAll(pkgDir, 0755); err != nil {
 			t.Fatal(err)
 		}
-		eb1 := []byte(fmt.Sprintf("EAPI=8\nDESCRIPTION=\"Demo\"\nSLOT=\"0\"\nSRC_URI=\"%s/app-1.0.tar.gz\"\n", ts.URL))
+		eb1 := fmt.Appendf(nil, "EAPI=8\nDESCRIPTION=\"Demo\"\nSLOT=\"0\"\nSRC_URI=\"%s/app-1.0.tar.gz\"\n", ts.URL)
 		if err := os.WriteFile(filepath.Join(pkgDir, "demo-1.0.ebuild"), eb1, 0644); err != nil {
 			t.Fatal(err)
 		}
@@ -221,7 +221,7 @@ KEYWORDS="~amd64"
 		}
 
 		// New candidate bumps description and supplies conflicting hash for retained app-1.0.tar.gz.
-		eb2 := []byte(fmt.Sprintf("EAPI=8\nDESCRIPTION=\"Demo v2\"\nSLOT=\"0\"\nSRC_URI=\"%s/app-1.0.tar.gz\"\n", ts.URL))
+		eb2 := fmt.Appendf(nil, "EAPI=8\nDESCRIPTION=\"Demo v2\"\nSLOT=\"0\"\nSRC_URI=\"%s/app-1.0.tar.gz\"\n", ts.URL)
 		conflictManifest := fmt.Sprintf("DIST app-1.0.tar.gz %d BLAKE2B %s SHA512 %s\n", sz, b2b, strings.Repeat("f", 128))
 		_, err := InstallEbuild(InstallEbuildOptions{
 			RepoDir:                 repo,
@@ -273,17 +273,17 @@ func TestInstallEbuild_VerifyContentValidationAndPolicies(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(pkgDir, "demo-1.0.ebuild"),
-			[]byte(fmt.Sprintf("EAPI=8\nSLOT=\"0\"\nSRC_URI=\"%s/retained.tar.gz\"\n", ts.URL)), 0644); err != nil {
+			fmt.Appendf(nil, "EAPI=8\nSLOT=\"0\"\nSRC_URI=\"%s/retained.tar.gz\"\n", ts.URL), 0644); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(pkgDir, "Manifest"),
-			[]byte(fmt.Sprintf("DIST retained.tar.gz %d BLAKE2B %s SHA512 %s\n", sz1, b2b1, s512_1)), 0644); err != nil {
+			fmt.Appendf(nil, "DIST retained.tar.gz %d BLAKE2B %s SHA512 %s\n", sz1, b2b1, s512_1), 0644); err != nil {
 			t.Fatal(err)
 		}
 
 		// Candidate uses both retained and incoming tarballs; --verify-content=new verifies only incoming.
 		hits = nil
-		eb := []byte(fmt.Sprintf("EAPI=8\nDESCRIPTION=\"v2\"\nSLOT=\"0\"\nSRC_URI=\"%s/retained.tar.gz %s/incoming.tar.gz\"\n", ts.URL, ts.URL))
+		eb := fmt.Appendf(nil, "EAPI=8\nDESCRIPTION=\"v2\"\nSLOT=\"0\"\nSRC_URI=\"%s/retained.tar.gz %s/incoming.tar.gz\"\n", ts.URL, ts.URL)
 		sup := fmt.Sprintf("DIST incoming.tar.gz %d BLAKE2B %s SHA512 %s\n", sz2, b2b2, s512_2)
 		_, err := InstallEbuild(InstallEbuildOptions{
 			RepoDir:                 repo,
@@ -304,7 +304,7 @@ func TestInstallEbuild_VerifyContentValidationAndPolicies(t *testing.T) {
 
 		// Mismatched content on --verify-content=new fails preflight cleanly.
 		hits = nil
-		badEb := []byte(fmt.Sprintf("EAPI=8\nDESCRIPTION=\"bad\"\nSLOT=\"0\"\nSRC_URI=\"%s/bad.tar.gz\"\n", ts.URL))
+		badEb := fmt.Appendf(nil, "EAPI=8\nDESCRIPTION=\"bad\"\nSLOT=\"0\"\nSRC_URI=\"%s/bad.tar.gz\"\n", ts.URL)
 		badSup := fmt.Sprintf("DIST bad.tar.gz %d BLAKE2B %s SHA512 %s\n", sz2, b2b2, s512_2)
 		_, err = InstallEbuild(InstallEbuildOptions{
 			RepoDir:                 repo,
