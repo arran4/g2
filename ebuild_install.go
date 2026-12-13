@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -909,9 +910,7 @@ func InstallEbuild(opts InstallEbuildOptions) (*InstallEbuildResult, error) {
 			policyMode = CacheModeStrict
 		}
 		policy := NewCachePolicy(policyMode)
-		for k, v := range opts.ExplicitRepos {
-			policy.ExplicitRepos[k] = v
-		}
+		maps.Copy(policy.ExplicitRepos, opts.ExplicitRepos)
 		policy.ReposConfPath = opts.ReposConfPath
 		if opts.ResolveEclasses && policy.ReposConfPath == "" && !opts.NoRepoDiscovery {
 			if _, statErr := os.Stat("/etc/portage/repos.conf"); statErr == nil {
