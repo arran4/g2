@@ -1,0 +1,34 @@
+-- input/fixture --
+native
+-- input/metadata/layout.conf --
+repo-name = fixture
+masters =
+cache-formats = md5-dict
+-- input/profiles/categories --
+app-misc
+-- input/app-misc/pkg/pkg-1-r2.ebuild --
+EAPI=8
+DESCRIPTION="Fixture"
+IUSE="getty systemd"
+LICENSE="MIT"
+SLOT="0"
+src_install() { :; }
+-- input/metadata/md5-cache/app-misc/pkg-1-r2 --
+old=preserved
+-- input/metadata/md5-cache/app-misc/unrelated-9 --
+other=preserved
+-- input/response --
+EAPI=8
+DESCRIPTION=Fixture
+IUSE=getty systemd
+LICENSE=MIT
+SLOT=0
+DEFINED_PHASES=install
+-- expected/metadata/md5-cache/app-misc/pkg-1-r2 --
+DEFINED_PHASES=install
+DESCRIPTION=Fixture
+EAPI=8
+IUSE=getty systemd
+LICENSE=MIT
+SLOT=0
+_md5_=cb286b4b59bc78f97cb58866c4aa0891
