@@ -2,7 +2,6 @@ package g2
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -89,7 +88,7 @@ func TestAuthoritativePortageCacheTXTAR(t *testing.T) {
 			for name, f := range expected {
 				got, err := fs.ReadFile(mem, name)
 				if err != nil || string(got) != string(f.Data) {
-					t.Error(fmt.Sprintf("%s: %v\ngot:\n%s\nwant:\n%s", name, err, got, f.Data))
+					t.Errorf("%s: %v\ngot:\n%s\nwant:\n%s", name, err, got, f.Data)
 				}
 			}
 			if got, _ := fs.ReadFile(mem, unrelated); string(got) != "other=preserved\n" {
