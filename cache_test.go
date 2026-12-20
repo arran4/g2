@@ -1120,3 +1120,68 @@ func TestCacheTransitiveContentDrift(t *testing.T) {
 		t.Fatalf("expected cache content to change when transitive eclass content changed, but it stayed identical:\n%s", contentBefore)
 	}
 }
+
+type requiredTestPortage func(repo, category, pkg, pvr string, keys []string) (map[string]string, error)
+
+func (f requiredTestPortage) QueryMetadata(repo, category, pkg, pvr string, keys []string) (map[string]string, error) {
+	return f(repo, category, pkg, pvr, keys)
+}
+
+func TestRequirePortageMetadataForLiteralEbuild(t *testing.T) {
+	dir := t.TempDir()
+	for file, body := range map[string]string{
+		"metadata/layout.conf":                 "repo-name = receiver\nmasters =\ncache-formats = md5-dict\n",
+		"profiles/categories":                  "app-misc\n",
+		"app-misc/example/example-1-r2.ebuild": "EAPI=8\nDESCRIPTION='Literal'\nIUSE='getty systemd'\nSLOT=0\nLICENSE=MIT\nsrc_install() { :; }\n",
+	} {
+		full := filepath.Join(dir, file)
+		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	policy := NewCachePolicy(CacheModeCI)
+	policy.RequirePortageMetadata = true
+	out := filepath.Join(dir, "metadata/md5-cache/app-misc/example-1-r2")
+	if err := GenerateCache(dir, nil, policy); err == nil {
+		t.Fatal("CI mode silently accepted missing Portage context")
+	}
+	policy.PortageContext = requiredTestPortage(func(_, _, _, _ string, _ []string) (map[string]string, error) {
+		return nil, ErrPortageUnavailable
+	})
+	if err := GenerateCache(dir, nil, policy); err == nil {
+		t.Fatal("CI mode silently accepted unavailable Portage")
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatalf("unexpected cache after failure: %v", err)
+	}
+
+	policy.PortageContext = requiredTestPortage(func(repo, cat, pkg, version string, keys []string) (map[string]string, error) {
+		if repo != "receiver" || cat != "app-misc" || pkg != "example" || version != "1-r2" {
+			t.Fatalf("wrong query identity: %s/%s-%s::%s", cat, pkg, version, repo)
+		}
+		vals := map[string]string{}
+		for _, k := range keys {
+			vals[k] = ""
+		}
+		vals["DEFINED_PHASES"] = "install"
+		vals["IUSE"] = "getty systemd"
+		vals["EAPI"] = "8"
+		vals["SLOT"] = "0"
+		return vals, nil
+	})
+	if err := GenerateCache(dir, nil, policy); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"DEFINED_PHASES=install\n", "IUSE=getty systemd\n", "_md5_="} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("missing %q in %s", want, got)
+		}
+	}
+}

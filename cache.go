@@ -430,14 +430,15 @@ func GetExpectedCacheContent(cfs CacheFS, ident CacheIdentity, ebuild *Ebuild, p
 		return "", CacheError, fmt.Errorf("ebuild %s has no parsed metadata", ident.EbuildPath)
 	}
 
-	needsPortage := needsPortageEvaluation(ebuild)
+	requirePortage := policy != nil && policy.RequirePortageMetadata
+	needsPortage := requirePortage || needsPortageEvaluation(ebuild)
 
 	metadataVars := make(map[string]string)
 	maps.Copy(metadataVars, ebuild.Vars)
 
 	if needsPortage {
 		if policy == nil || policy.PortageContext == nil || ident.RepoName == "" {
-			if policy != nil && policy.Mode == CacheModeStrict {
+			if requirePortage || (policy != nil && policy.Mode == CacheModeStrict) {
 				if ident.RepoName == "" {
 					return "", CacheError, fmt.Errorf("ebuild %s requires Portage evaluation but repository name is not defined in layout.conf or profiles/repo_name", ident.EbuildPath)
 				}
@@ -470,7 +471,7 @@ func GetExpectedCacheContent(cfs CacheFS, ident CacheIdentity, ebuild *Ebuild, p
 		resolvedVars, err := policy.PortageContext.QueryMetadata(ident.RepoName, ident.Category, ident.Package, ident.PVR, queryKeys)
 		if err != nil {
 			if errors.Is(err, ErrPortageUnavailable) {
-				if policy.Mode == CacheModeCI {
+				if policy.Mode == CacheModeCI && !requirePortage {
 					return "", CacheSkipped, nil
 				}
 				return "", CacheError, fmt.Errorf("ebuild %s requires Portage evaluation but Portage capability unavailable in strict mode: %w", ident.EbuildPath, err)
@@ -487,6 +488,9 @@ func GetExpectedCacheContent(cfs CacheFS, ident CacheIdentity, ebuild *Ebuild, p
 			}
 			metadataVars[key] = val
 		}
+		if requirePortage && metadataVars["DEFINED_PHASES"] == "" {
+			metadataVars["DEFINED_PHASES"] = "-"
+		}
 	}
 
 	var eclassParts []string
@@ -499,7 +503,7 @@ func GetExpectedCacheContent(cfs CacheFS, ident CacheIdentity, ebuild *Ebuild, p
 			closureResult, err = eclassClosure(eclassResolver, strings.Fields(inherited), map[string]bool{}, map[string]bool{})
 		}
 		if err != nil {
-			if policy.Mode == CacheModeCI && len(eclassResolver.MissingMasters()) > 0 && strings.Contains(err.Error(), "unavailable masters") {
+			if policy.Mode == CacheModeCI && !requirePortage && len(eclassResolver.MissingMasters()) > 0 && strings.Contains(err.Error(), "unavailable masters") {
 				return "", CacheSkipped, nil
 			}
 			return "", CacheError, fmt.Errorf("resolving required eclass metadata for %s: %w", ident.EbuildPath, err)

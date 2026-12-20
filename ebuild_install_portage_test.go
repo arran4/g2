@@ -267,7 +267,7 @@ func TestInstallEbuild_RealPortageSandbox(t *testing.T) {
 
 EAPI=8
 
-DESCRIPTION="$(echo Prebuilt binary package with hostile Makefile)"
+DESCRIPTION="Prebuilt binary package with hostile Makefile"
 HOMEPAGE="https://example.com/binpkg"
 SRC_URI="%s/binpkg-1.0.tar.gz"
 
@@ -302,10 +302,16 @@ src_install() {
 		ResolveEclasses:         true,
 		ExplicitRepos:           map[string]string{"gentoo": gentooLoc},
 		UsePortage:              true,
+		RequirePortageMetadata:  true,
 	})
 	if err != nil {
 		t.Fatalf("InstallEbuild failed: %v", err)
 	}
+	cache, err := os.ReadFile(filepath.Join(repo, "metadata", "md5-cache", "app-misc", "binpkg-1.0"))
+	if err != nil || !strings.Contains(string(cache), "DEFINED_PHASES=compile install\n") {
+		t.Fatalf("native cache did not record literal ebuild phases: %v, %s", err, cache)
+	}
+
 	if res.Status != "changed" || res.CacheStatus != "updated" {
 		t.Fatalf("expected changed status and updated cache via portageq, got %+v", res)
 	}
