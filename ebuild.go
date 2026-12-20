@@ -1462,49 +1462,18 @@ func ExtractPackageNameFromDep(dep string) string {
 // The version argument is the base version to match against (e.g. "2.17.0").
 // Returns the full version string (including the highest revision, e.g. "2.17.0-r2").
 func GetLatestMatchingPackageRevision(overlayFS fs.FS, category, pkgName, version string) (string, error) {
-	dir := filepath.Join(category, pkgName)
-	entries, err := fs.ReadDir(overlayFS, dir)
-	if err != nil {
+	dir := filepath.ToSlash(filepath.Join(category, pkgName))
+	if _, err := fs.ReadDir(overlayFS, dir); err != nil {
 		return "", fmt.Errorf("failed to read directory %s: %w", dir, err)
 	}
-
-	var highestRevGV GentooVersion
-	found := false
-
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-
-		name := entry.Name()
-		if !strings.HasSuffix(name, ".ebuild") {
-			continue
-		}
-
-		vars := ParseEbuildVariables(name)
-		if vars == nil || vars["PV"] == "" {
-			continue
-		}
-
-		gv := ParseGentooVersion(vars["PVR"])
-		origRev := gv.Revision
-		gv.Revision = 0
-		base := gv.String()
-		gv.Revision = origRev
-
-		if base == version {
-			if !found || gv.Revision > highestRevGV.Revision {
-				highestRevGV = gv
-				found = true
-			}
-		}
+	highestVer, _, found, err := FindHighestMatchingRevision(overlayFS, dir, pkgName, version)
+	if err != nil {
+		return "", err
 	}
-
 	if !found {
 		return "", nil
 	}
-
-	return highestRevGV.String(), nil
+	return highestVer, nil
 }
 
 // ParseEbuildVariablesFromReader parses an ebuild file from a reader and extracts simple variables defined in the top level.

@@ -70,4 +70,23 @@ func TestGetNextRevision(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Heredoc semantic differences are not ignored by --inspect", func(t *testing.T) {
+		hDir := t.TempDir()
+		orig := filepath.Join(hDir, "foo-1.0.ebuild")
+		cand := filepath.Join(hDir, "cand.ebuild")
+		if err := os.WriteFile(orig, []byte("EAPI=8\nsrc_install() {\n\tcat <<'EOF'\n# keep\nEOF\n}\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(cand, []byte("EAPI=8\nsrc_install() {\n\tcat <<'EOF'\n# changed\nEOF\n}\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		res, code, err := getNextRevision(hDir, "1.0", cand)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res != "1.0-r1" || code != 0 {
+			t.Errorf("expected (1.0-r1, 0) when heredoc differs, got (%s, %d)", res, code)
+		}
+	})
 }

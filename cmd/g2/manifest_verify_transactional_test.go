@@ -1,12 +1,16 @@
 package main
 
 import (
+	"bytes"
+	"crypto/sha512"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/arran4/g2"
@@ -396,4 +400,97 @@ func TestCmdUpsertFromUrl(t *testing.T) {
 			t.Errorf("Expected exact filename to be preserved, got: %s", result)
 		}
 	})
+}
+
+func TestCmdVerifyCheckLevelsAndPackageScope(t *testing.T) {
+	var hits atomic.Int64
+	var hitUnrelated atomic.Bool
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		switch r.URL.Path {
+		case "/pkg1.tar.gz":
+			_, _ = w.Write([]byte("pkg1 payload"))
+		case "/changed.tar.gz":
+			_, _ = w.Write([]byte("new payload"))
+		case "/unrelated.tar.gz":
+			hitUnrelated.Store(true)
+			_, _ = w.Write([]byte("unrelated"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	hashes := []string{g2.HashSha512}
+	root := t.TempDir()
+	pkg1 := filepath.Join(root, "app-misc", "pkg1")
+	pkg2 := filepath.Join(root, "app-misc", "pkg2")
+	if err := os.MkdirAll(pkg1, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(pkg2, 0755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestEbuild(t, pkg1, "pkg1-1.0.ebuild", fmt.Sprintf("EAPI=8\nSLOT=\"0\"\nSRC_URI=\"%s/pkg1.tar.gz\"\n", ts.URL))
+	writeTestEbuild(t, pkg2, "pkg2-1.0.ebuild", fmt.Sprintf("EAPI=8\nSLOT=\"0\"\nSRC_URI=\"%s/unrelated.tar.gz\"\n", ts.URL))
+
+	pkg1Sum := sha512.Sum512([]byte("pkg1 payload"))
+	writeTestManifest(t, pkg1, fmt.Sprintf("DIST pkg1.tar.gz %d SHA512 %x\n", len("pkg1 payload"), pkg1Sum))
+	writeTestManifest(t, pkg2, "")
+
+	cfg := &CmdManifestArgConfig{MainArgConfig: &MainArgConfig{}}
+
+	// Default (--check=entries) on pkg1 makes 0 HTTP requests and ignores pkg2.
+	hits.Store(0)
+	if err := cfg.cmdVerify([]string{"--check=entries", pkg1}, hashes); err != nil {
+		t.Fatalf("entries verify failed: %v", err)
+	}
+	if hits.Load() != 0 || hitUnrelated.Load() {
+		t.Fatalf("expected 0 HTTP hits and no unrelated walk, got hits=%d unrelated=%v", hits.Load(), hitUnrelated.Load())
+	}
+
+	// Content check on pkg1 downloads only pkg1.tar.gz, never pkg2.
+	hits.Store(0)
+	if err := cfg.cmdVerify([]string{"--check=content", pkg1}, hashes); err != nil {
+		t.Fatalf("content verify failed: %v", err)
+	}
+	if hits.Load() != 1 || hitUnrelated.Load() {
+		t.Fatalf("expected 1 HTTP hit and no unrelated walk, got hits=%d unrelated=%v", hits.Load(), hitUnrelated.Load())
+	}
+
+	// Mismatch without --fix fails and preserves bytes; with --fix updates bytes; JSON output works.
+	writeTestEbuild(t, pkg1, "pkg1-1.0.ebuild", fmt.Sprintf("EAPI=8\nSLOT=\"0\"\nSRC_URI=\"%s/changed.tar.gz\"\n", ts.URL))
+	oldSum := sha512.Sum512([]byte("old payload"))
+	origManifest := fmt.Sprintf("DIST changed.tar.gz %d SHA512 %x\n", len("old payload"), oldSum)
+	writeTestManifest(t, pkg1, origManifest)
+
+	if err := cfg.cmdVerify([]string{"--check=content", pkg1}, hashes); err == nil {
+		t.Fatalf("expected content mismatch error without --fix")
+	}
+	b, _ := os.ReadFile(filepath.Join(pkg1, "Manifest"))
+	if string(b) != origManifest {
+		t.Fatalf("Manifest mutated without --fix: %s", string(b))
+	}
+
+	oldStdout := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	runErr := cfg.cmdVerify([]string{"--check=content", "--fix", "--format=json", pkg1}, hashes)
+	_ = w.Close()
+	os.Stdout = oldStdout
+	if runErr != nil {
+		t.Fatalf("content --fix failed: %v", runErr)
+	}
+	var outBuf bytes.Buffer
+	_, _ = outBuf.ReadFrom(r)
+	var decoded []manifestVerifyTargetReport
+	if err := json.Unmarshal(outBuf.Bytes(), &decoded); err != nil {
+		t.Fatalf("unmarshaling JSON verify output: %v\nraw:\n%s", err, outBuf.String())
+	}
+	if len(decoded) != 1 || decoded[0].Status != "updated" || decoded[0].Check != g2.ManifestCheckContent {
+		t.Errorf("unexpected JSON report: %+v", decoded)
+	}
 }

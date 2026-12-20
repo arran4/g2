@@ -17,7 +17,9 @@ func TestVerifyAndClean(t *testing.T) {
 
 	// Create Manifest
 	manifestPath := filepath.Join(tmpDir, "Manifest")
-	initialManifest := "DIST used-file.tar.gz 100 SHA512 fakehash\nDIST unused-file.tar.gz 200 SHA512 fakehash2\n"
+	validSHA512 := strings.Repeat("a", 128)
+	validSHA512Two := strings.Repeat("b", 128)
+	initialManifest := "DIST used-file.tar.gz 100 SHA512 " + validSHA512 + "\nDIST unused-file.tar.gz 200 SHA512 " + validSHA512Two + "\n"
 	if err := os.WriteFile(manifestPath, []byte(initialManifest), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -86,9 +88,10 @@ SRC_URI="https://example.com/missing-file.tar.gz"
 	// Since DownloadAndChecksum is in g2 package, we can't easily mock it from main unless we change structure.
 
 	err = cmdCfg.cmdVerify([]string{tmpDir}, []string{})
-	if err != nil {
-		t.Fatalf("cmdVerify failed: %v", err)
+	if err == nil {
+		t.Fatalf("cmdVerify expected to fail when missing-file.tar.gz has no Manifest entry")
 	}
-
-	// Verify output manually or check if it didn't crash.
+	if !strings.Contains(err.Error(), "missing-file.tar.gz") {
+		t.Errorf("Expected error to mention missing-file.tar.gz, got: %v", err)
+	}
 }
