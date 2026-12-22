@@ -168,6 +168,11 @@ func buildBinaryArchiveWithHostileMakefile(t *testing.T) []byte {
 // containing a hostile Makefile using real Portage (`portageq` + `ebuild`) under sandbox
 // when running inside a Gentoo environment.
 func TestInstallEbuild_RealPortageSandbox(t *testing.T) {
+	t.Run("dynamic", func(t *testing.T) { testInstallEbuildRealPortageSandbox(t, false) })
+	t.Run("literal", func(t *testing.T) { testInstallEbuildRealPortageSandbox(t, true) })
+}
+
+func testInstallEbuildRealPortageSandbox(t *testing.T, require bool) {
 	if _, err := exec.LookPath("portageq"); err != nil {
 		t.Skip("portageq not available on host; skipping real Portage sandbox integration test")
 	}
@@ -267,7 +272,7 @@ func TestInstallEbuild_RealPortageSandbox(t *testing.T) {
 
 EAPI=8
 
-DESCRIPTION="$(echo Prebuilt binary package with hostile Makefile)"
+DESCRIPTION="Prebuilt binary package with hostile Makefile"
 HOMEPAGE="https://example.com/binpkg"
 SRC_URI="%s/binpkg-1.0.tar.gz"
 
@@ -284,13 +289,16 @@ src_install() {
 	dobin mybin
 }
 `, ts.URL)
+	if !require {
+		ebuildBody = strings.Replace(ebuildBody, `DESCRIPTION="Prebuilt binary package with hostile Makefile"`, `DESCRIPTION="$(echo Prebuilt binary package with hostile Makefile)"`, 1)
+	}
 	suppliedManifest := fmt.Sprintf("DIST binpkg-1.0.tar.gz %d BLAKE2B %s SHA512 %s\n", sz, b2b, s512)
 
 	if configRoot != "" {
 		t.Setenv("PORTAGE_CONFIGROOT", configRoot)
 	}
 
-	res, err := InstallEbuild(InstallEbuildOptions{
+	opts := InstallEbuildOptions{
 		RepoDir:                 repo,
 		Atom:                    "app-misc/binpkg",
 		CandidateFilename:       "binpkg-1.0.ebuild",
@@ -302,10 +310,37 @@ src_install() {
 		ResolveEclasses:         true,
 		ExplicitRepos:           map[string]string{"gentoo": gentooLoc},
 		UsePortage:              true,
-	})
+		RequirePortageMetadata:  require,
+	}
+	res, err := InstallEbuild(opts)
 	if err != nil {
 		t.Fatalf("InstallEbuild failed: %v", err)
 	}
+	if require {
+		cachePath := filepath.Join(repo, "metadata", "md5-cache", "app-misc", "binpkg-1.0")
+		cache, err := os.ReadFile(cachePath)
+		if err != nil || !strings.Contains(string(cache), "DEFINED_PHASES=compile install\n") {
+			t.Fatalf("native cache did not record literal ebuild phases: %v, %s", err, cache)
+		}
+		// Corrupt phase metadata, but retain the correct ebuild checksum.
+		stale := bytes.Replace(cache, []byte("DEFINED_PHASES=compile install"), []byte("DEFINED_PHASES=test"), 1)
+		if err := os.WriteFile(cachePath, stale, 0644); err != nil {
+			t.Fatal(err)
+		}
+		repair, err := InstallEbuild(opts)
+		if err != nil || repair.CacheStatus != "updated" {
+			t.Fatalf("stale cache repair: %+v, %v", repair, err)
+		}
+		repaired, err := os.ReadFile(cachePath)
+		if err != nil || !bytes.Equal(cache, repaired) {
+			t.Fatalf("stale cache not repaired: %v, %s", err, repaired)
+		}
+		replay, err := InstallEbuild(opts)
+		if err != nil || replay.CacheStatus != "unchanged" {
+			t.Fatalf("cache replay: %+v, %v", replay, err)
+		}
+	}
+
 	if res.Status != "changed" || res.CacheStatus != "updated" {
 		t.Fatalf("expected changed status and updated cache via portageq, got %+v", res)
 	}

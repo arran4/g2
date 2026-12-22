@@ -73,12 +73,15 @@ type InstallEbuildOptions struct {
 	ReposConfPath           string
 	NoRepoDiscovery         bool
 	UsePortage              bool
-	PortageContext          PortageContext
-	ManifestFetcher         ManifestFetcher
-	Hashes                  []string
-	DryRun                  bool
-	LintFunc                InstallLintFunc
-	ApplyOptions            ApplyOptions
+	// RequirePortageMetadata opts into Portage metadata for every installed
+	// revision in cache-managed repositories; UsePortage must also be set.
+	RequirePortageMetadata bool
+	PortageContext         PortageContext
+	ManifestFetcher        ManifestFetcher
+	Hashes                 []string
+	DryRun                 bool
+	LintFunc               InstallLintFunc
+	ApplyOptions           ApplyOptions
 }
 
 // InstallEbuildResult captures the complete preflight, reconciliation, cache, and apply outcome.
@@ -404,6 +407,15 @@ func (s *stagedPortageContext) QueryMetadata(repo, category, pkg, pvr string, ke
 			}
 		}
 	}
+	// A staged verification must query the staged ebuild, never a committed
+	// overlay cache. Otherwise a stale entry can report its own stale values.
+	if s.policy.RequirePortageMetadata {
+		for _, cacheDir := range []string{"md5-cache", "md5-dict", "cache", "pms"} {
+			if err := os.RemoveAll(filepath.Join(stageRepo, "metadata", cacheDir)); err != nil {
+				return nil, fmt.Errorf("excluding committed cache from staged Portage query: %w", err)
+			}
+		}
+	}
 	if err := os.WriteFile(filepath.Join(pkgStage, s.ebuildName), s.ebuildBytes, 0644); err != nil {
 		return nil, fmt.Errorf("writing staged ebuild for portage: %w", err)
 	}
@@ -590,6 +602,9 @@ func InstallEbuild(opts InstallEbuildOptions) (*InstallEbuildResult, error) {
 	cacheMode := opts.CacheMode
 	if cacheMode == "" {
 		cacheMode = InstallCacheCI
+	}
+	if opts.RequirePortageMetadata && (!opts.UsePortage || cacheMode == InstallCacheNone) {
+		return fail(fmt.Errorf("requiring Portage metadata needs UsePortage and an enabled cache mode"))
 	}
 	if _, err := ParseInstallCacheMode(string(cacheMode)); err != nil {
 		return fail(err)
@@ -910,6 +925,7 @@ func InstallEbuild(opts InstallEbuildOptions) (*InstallEbuildResult, error) {
 			policyMode = CacheModeStrict
 		}
 		policy := NewCachePolicy(policyMode)
+		policy.RequirePortageMetadata = opts.RequirePortageMetadata
 		maps.Copy(policy.ExplicitRepos, opts.ExplicitRepos)
 		policy.ReposConfPath = opts.ReposConfPath
 		if opts.ResolveEclasses && policy.ReposConfPath == "" && !opts.NoRepoDiscovery {
@@ -976,7 +992,7 @@ func InstallEbuild(opts InstallEbuildOptions) (*InstallEbuildResult, error) {
 			}
 			ident := GetCacheIdentity(".", repoName, format, category, pkgName, verData)
 			expectedCache, status, cacheErr := GetExpectedCacheContent(stagedFS, ident, parsedTargetCandidate, policy, eclassResolver)
-			if cacheErr != nil && isEclassPortageError(cacheErr) {
+			if cacheErr != nil && !opts.RequirePortageMetadata && isEclassPortageError(cacheErr) {
 				if opts.UsePortage {
 					expectedCache, status, cacheErr = computePortageFallbackCache(stagedFS, ident, parsedTargetCandidate, policy, eclassResolver)
 				} else if policy.Mode == CacheModeCI {
