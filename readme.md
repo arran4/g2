@@ -291,6 +291,8 @@ g2 lint [flags] [<location>] [<target_package>...]
 **Subcommands:**
 
 * `g2 lint list`: Lists all available lint rules.
+
+The advisory `RawImageInstall` rule identifies direct filesystem operations with explicit `D`/`ED` destinations in `src_install` and directly called local helpers. Prefer `dodir`, `doins`, `doexe`, `dosym`, `fperms` or `fowners` as appropriate; review legitimate upstream installation and special image transformations. It intentionally does not infer arbitrary variable paths, evaluate shell code or rewrite ebuilds. Set the rule policy to ignore, warning or error as needed.
 * `g2 lint repo [flags] [<location>]`: Lints an entire repository.
 * `g2 lint package [flags] [<location>] <target_package>...`: Lints specific packages or categories.
 * `g2 lint query [flags] [<location>] <query>`: Lints packages matching a query (e.g. `'>=app-misc/foo-v3::guru'`).
