@@ -34,7 +34,9 @@ func sourceSnapshots(t *testing.T) []EclassSnapshot {
 			t.Fatal(err)
 		}
 		blob := sha1.New()
-		fmt.Fprintf(blob, "blob %d\x00", len(data))
+		if _, err := fmt.Fprintf(blob, "blob %d\x00", len(data)); err != nil {
+			t.Fatal(err)
+		}
 		_, _ = blob.Write(data)
 		if got := fmt.Sprintf("%x", blob.Sum(nil)); got != s.Blob {
 			t.Fatalf("source Git blob %s; expected %s", got, s.Blob)
