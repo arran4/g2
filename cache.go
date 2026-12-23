@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -119,7 +120,7 @@ func GenerateCacheFS(cfs CacheFS, repoDir string, targetPkgs []string, policy *C
 		categoriesBytes, err := fs.ReadFile(cfs, filepath.ToSlash(filepath.Join(repoDir, "profiles", "categories")))
 		var categories []string
 		if err == nil {
-			for _, line := range strings.Split(string(categoriesBytes), "\n") {
+			for line := range strings.SplitSeq(string(categoriesBytes), "\n") {
 				cat := strings.TrimSpace(line)
 				if cat != "" && !strings.HasPrefix(cat, "#") {
 					categories = append(categories, cat)
@@ -429,23 +430,22 @@ func GetExpectedCacheContent(cfs CacheFS, ident CacheIdentity, ebuild *Ebuild, p
 		return "", CacheError, fmt.Errorf("ebuild %s has no parsed metadata", ident.EbuildPath)
 	}
 
-	needsPortage := needsPortageEvaluation(ebuild)
+	requirePortage := policy != nil && policy.RequirePortageMetadata
+	needsPortage := requirePortage || needsPortageEvaluation(ebuild)
 
 	metadataVars := make(map[string]string)
-	for k, v := range ebuild.Vars {
-		metadataVars[k] = v
-	}
+	maps.Copy(metadataVars, ebuild.Vars)
 
 	evaluateWithPortage := func(reason error) (string, CacheResultStatus, error) {
 		if policy == nil || policy.PortageContext == nil || ident.RepoName == "" {
-			if policy != nil && policy.Mode == CacheModeStrict {
+			if requirePortage || (policy != nil && policy.Mode == CacheModeStrict) {
 				if ident.RepoName == "" {
 					return "", CacheError, fmt.Errorf("ebuild %s requires Portage evaluation but repository name is not defined in layout.conf or profiles/repo_name", ident.EbuildPath)
 				}
 				if reason != nil {
-					return "", CacheError, reason
+					return "", CacheError, fmt.Errorf("ebuild %s requires Portage evaluation but Portage context is unavailable in strict mode: %w", ident.EbuildPath, reason)
 				}
-				// To preserve existing behavior in strict mode tests for ebuilds directly requiring portage:
+				// To preserve existing behavior in strict mode tests:
 				if ebuild.SrcUriUncertain {
 					return "", CacheError, fmt.Errorf("ebuild %s contains control flow or unresolved values; canonical cache metadata requires Portage evaluation", ident.EbuildPath)
 				}
@@ -474,7 +474,7 @@ func GetExpectedCacheContent(cfs CacheFS, ident CacheIdentity, ebuild *Ebuild, p
 		resolvedVars, err := policy.PortageContext.QueryMetadata(ident.RepoName, ident.Category, ident.Package, ident.PVR, queryKeys)
 		if err != nil {
 			if errors.Is(err, ErrPortageUnavailable) {
-				if policy.Mode == CacheModeCI {
+				if policy.Mode == CacheModeCI && !requirePortage {
 					return "", CacheSkipped, nil
 				}
 				return "", CacheError, fmt.Errorf("ebuild %s requires Portage evaluation but Portage capability unavailable in strict mode: %w", ident.EbuildPath, err)
@@ -491,10 +491,11 @@ func GetExpectedCacheContent(cfs CacheFS, ident CacheIdentity, ebuild *Ebuild, p
 			}
 			metadataVars[key] = val
 		}
-
-		return "", CacheVerified, nil
+		if requirePortage && metadataVars["DEFINED_PHASES"] == "" {
+			metadataVars["DEFINED_PHASES"] = "-"
+		}
+		return "", CacheDrift, nil
 	}
-
 	if needsPortage {
 		_, status, err := evaluateWithPortage(nil)
 		if err != nil || status == CacheSkipped {
@@ -510,38 +511,24 @@ func GetExpectedCacheContent(cfs CacheFS, ident CacheIdentity, ebuild *Ebuild, p
 			closureResult, err = eclassClosureAuthoritative(eclassResolver, strings.Fields(inherited))
 		} else {
 			closureResult, err = eclassClosure(eclassResolver, strings.Fields(inherited), map[string]bool{}, map[string]bool{})
-
 			var needsPortageErr *NeedsPortageError
 			if errors.As(err, &needsPortageErr) {
-				_, status, portageErr := evaluateWithPortage(needsPortageErr.Err)
-				if portageErr != nil {
-					if policy != nil && policy.Mode == CacheModeStrict && errors.Is(portageErr, needsPortageErr.Err) {
-						return "", CacheError, fmt.Errorf("ebuild %s requires Portage evaluation but Portage context is unavailable in strict mode: %w", ident.EbuildPath, needsPortageErr.Err)
-					}
-					return "", status, portageErr
+				_, status, evalErr := evaluateWithPortage(needsPortageErr)
+				if evalErr != nil || status == CacheSkipped {
+					return "", status, evalErr
 				}
-				if status == CacheSkipped {
-					return "", status, nil
-				}
-				// Retry with authoritative Portage metadata
 				inherited = metadataVars["INHERITED"]
-				if inherited != "" {
-					closureResult, err = eclassClosureAuthoritative(eclassResolver, strings.Fields(inherited))
-				} else {
-					err = nil
-				}
+				closureResult, err = eclassClosureAuthoritative(eclassResolver, strings.Fields(inherited))
 			}
 		}
 		if err != nil {
-			if policy.Mode == CacheModeCI && len(eclassResolver.MissingMasters()) > 0 && strings.Contains(err.Error(), "unavailable masters") {
+			if policy != nil && policy.Mode == CacheModeCI && !requirePortage && len(eclassResolver.MissingMasters()) > 0 && strings.Contains(err.Error(), "unavailable masters") {
 				return "", CacheSkipped, nil
 			}
 			return "", CacheError, fmt.Errorf("resolving required eclass metadata for %s: %w", ident.EbuildPath, err)
 		}
-		if inherited != "" {
-			metadataVars["INHERITED"] = strings.Join(closureResult.Inherited, " ")
-			eclassParts = closureResult.Eclasses
-		}
+		metadataVars["INHERITED"] = strings.Join(closureResult.Inherited, " ")
+		eclassParts = closureResult.Eclasses
 	}
 
 	var keys []string
@@ -603,17 +590,11 @@ func CompareCacheEntry(cfs CacheFS, cachePath, expected string) CacheResult {
 	return CacheResult{Status: CacheVerified, Path: cachePath, Message: "cache entry matches canonical metadata"}
 }
 
-type NeedsPortageError struct {
-	Err error
-}
+// NeedsPortageError identifies an eclass that must be evaluated by Portage.
+type NeedsPortageError struct{ Err error }
 
-func (e *NeedsPortageError) Error() string {
-	return e.Err.Error()
-}
-
-func (e *NeedsPortageError) Unwrap() error {
-	return e.Err
-}
+func (e *NeedsPortageError) Error() string { return e.Err.Error() }
+func (e *NeedsPortageError) Unwrap() error { return e.Err }
 
 type EclassClosureResult struct {
 	Inherited []string
@@ -653,7 +634,7 @@ func eclassClosure(resolver *EclassResolver, names []string, visiting, seen map[
 				return &NeedsPortageError{Err: fmt.Errorf("eclass %q from repository %q contributes %s; canonical cache metadata requires Portage evaluation", name, repo.Name, key)}
 			}
 		}
-		for _, child := range strings.Fields(parsed.Vars["INHERITED"]) {
+		for child := range strings.FieldsSeq(parsed.Vars["INHERITED"]) {
 			if err := visit(child); err != nil {
 				return err
 			}

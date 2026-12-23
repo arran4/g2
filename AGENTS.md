@@ -1,25 +1,29 @@
-# g2 Agents Instructions
+# g2 Agent Instructions
 
-* When verifying the static site generation output (e.g., using Playwright or headless Chrome), be aware that the `file://` protocol does not automatically resolve directory paths to `index.html`. You can either start a local HTTP server (e.g., `python3 -m http.server -d <output_dir>`) or use the built-in testing server `go run ./cmd/g2 site serve -port 8080` before attempting to navigate through the generated site.
-* Ensure most return err are wrapped with a meaningful addition to where the error is occurring and/or the context it's occurring in.
-* Increase logging output.
-* For testing compile and run steps, use `go run ./cmd/g2 ...` rather than building a `g2` binary and executing it.
-* All test data should be in `/testdata` if it is required for tests. Otherwise, test generated data must be git ignored and not added to the repo.
-* Do not hardcode specific remote URLs (e.g. `https://github.com/gentoo-mirror/gentoo/blob/stable/` etc) in generic generation templates since the application is used against many different overlays. Ensure variables or configuration dictate correct URLs dynamically.
-* Ensure generated site features remain repository neutral (e.g. do not hardcode links to Gentoo's GitHub or policy guide) as this tool supports importing multiple independent overlay repositories.
+## CLI and documentation
 
-- `doc/g2.1.md` is the canonical maintained man-page source. The generated `md2man` output is build/test output and should not be committed to the repository.
-- Man page updates should aim for actual man-page conventions (e.g., concise, declarative, no marketing bloat, using standard sections like NAME, SYNOPSIS, DESCRIPTION), not README-style feature dumping.
-- When adding or changing commands/features (like touching subcommands), agents must update:
-  - `doc/g2.1.md` to reflect the new functionality.
-  - `readme.md` where appropriate.
-- Agents should inspect the real command tree using `go run ./cmd/g2 ...` to document commands accurately, rather than relying on stale markdown docs.
+- Run and inspect the actual CLI with `go run ./cmd/g2 ...` rather than building a temporary binary or trusting stale documentation.
+- Update `doc/g2.1.md` (canonical man-page source) and `readme.md` for command and feature changes. Local developer utilities under `g2 dev` (e.g. `update-txtar-tests`) need not appear in the README.
+- Write precise, factual, reference-oriented man pages with conventional Unix sections (NAME, SYNOPSIS, DESCRIPTION, OPTIONS, FILES, ENVIRONMENT, EXAMPLES, EXIT STATUS, SEE ALSO where applicable). Let lookup needs determine length; split only to improve navigation or maintenance. Do not commit generated `md2man` output.
+- Keep generic templates and generated sites overlay-neutral: derive remote URLs and repository/policy links from variables or configuration, not hardcoded Gentoo links.
+- Preview generated sites over HTTP: `file://` does not resolve directory URLs to `index.html`. Use `python3 -m http.server -d <output_dir>` or `go run ./cmd/g2 site serve -port 8080`.
+- Treat generated output as reproducible: update its source template, verify and inspect the exact output, and do not hand-edit generated READMEs.
 
-- When creating or modifying test data, **always anonymize individuals and strip real email addresses**. Use generic names (e.g., "Jane Doe") and example domains (e.g., "example.com").
+## Code and side effects
 
-- When adding new commands or features to the `g2` application, ensure that you update the `readme.md` file to reflect these additions. The `readme.md` should be considered the central reference for available commands, usage instructions, and examples.
+- Wrap errors only for useful context or caller-relevant classification; preserve identity with `%w` when required by `errors.Is`/`errors.As`. Log actionable operation/path context and intentional skips at the command boundary, not the same returned error repeatedly.
+- Dry runs and verification without write flags must not mutate user state, tracked templates or destination overlays. Render and compare separately in temporary storage; apply only in explicit write modes (e.g. manifest verification `--fix` or `--clean`).
+- Apply dependency injection to all new and materially changed code. Resolve environment, working directory and process streams at application boundaries. Pass values, `io.Reader`/`io.Writer`, `fs.FS` or narrow consumer-owned write interfaces as needed; reuse existing adapters, preserve public APIs (compatible optional dependencies where appropriate), and avoid broad wrappers or mutable global test hooks.
 
-- There is a `g2 dev` subcommand tree specifically for ephemeral tools used by developers and agents (e.g. `g2 dev update-txtar-tests`). These commands do not need to be documented in `readme.md` and are for local utility purposes.
+## Tests
 
-## Adding or Changing Commands
-When adding or changing g2 commands, agents must inspect the actual command tree via the CLI (e.g., `go run ./cmd/g2 ...`) instead of relying on stale docs, and update both `readme.md` and the canonical man page source `doc/g2.1.md` using conventional man-page sections.
+- Keep fixtures small, named, deterministic and readable. Prefer literals, `fstest.MapFS` or txtar; place necessary on-disk fixtures in `testdata/`. Anonymize people and use example domains instead of real email addresses.
+- Keep generated test output in test-owned temporary or git-ignored paths; never commit it. Update golden fixtures only via an explicit update operation.
+- Retain focused real Gentoo/Portage/filesystem integration tests for native semantics, permissions, atomic writes and on-disk layout. Use `t.TempDir()` for OS contracts and `t.Setenv()` for actual environment wiring; do not mutate process globals in parallel tests.
+- Cover every changed side-effect boundary with meaningful positive and negative/failure-injection tests. For migration PRs report baseline/resulting coverage and new scenarios without weakening tests or inflating metrics.
+
+## Engineering references
+
+Use the [suggested coding standards](https://arran4.github.io/blog/post/2026/055-suggested-coding-standards-for-repositories-and-agents/) selectively; these project-specific rules take precedence. See [filesystem fixtures](https://arran4.github.io/blog/post/2026/033-testing-fs-with-mapfs-mockfs/), [process-state dependencies](https://arran4.github.io/blog/post/2026/053-go-tests-treat-process-state-time-and-standard-io-as-dependencies/) and [environment injection](https://arran4.github.io/blog/post/2026/054-stop-rebuilding-xdg-directories-in-go-tests/).
+
+Inspect implementation and tests before claiming a fix; distinguish verified gaps from hypotheses. Record engineering-audit findings and existing issue overlap in [#577](https://github.com/arran4/g2/issues/577); instruction changes alone do not complete the audit. Broader fixture/process-state cleanup: #572; legacy dependency-injection migration: [#646](https://github.com/arran4/g2/issues/646). Do not merge automatically.

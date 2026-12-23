@@ -101,7 +101,6 @@ func TestCacheGenerate(t *testing.T) {
 	}
 
 	for _, fixture := range entries {
-		fixture := fixture
 		t.Run(strings.TrimSuffix(path.Base(fixture), ".txtar"), func(t *testing.T) {
 			raw, err := cacheTestdataFS.ReadFile(fixture)
 			if err != nil {
@@ -799,9 +798,9 @@ func TestCacheTransitiveInheritance(t *testing.T) {
 	}
 
 	eclassesLine := ""
-	for _, line := range strings.Split(content, "\n") {
-		if strings.HasPrefix(line, "_eclasses_=") {
-			eclassesLine = strings.TrimPrefix(line, "_eclasses_=")
+	for line := range strings.SplitSeq(content, "\n") {
+		if after, ok := strings.CutPrefix(line, "_eclasses_="); ok {
+			eclassesLine = after
 		}
 	}
 	parts := strings.Split(eclassesLine, "\t")
@@ -1284,7 +1283,7 @@ func TestCachePromotionCISkipped(t *testing.T) {
 	fsys := fstest.MapFS{
 		"metadata/layout.conf":      &fstest.MapFile{Data: []byte("repo-name = testrepo\nmasters = \n")},
 		"profiles/repo_name":        &fstest.MapFile{Data: []byte("testrepo\n")},
-		"eclass/A.eclass":           &fstest.MapFile{Data: []byte("DEPEND=\"app-misc/foo\"\n")}, // Contributes DEPEND, requires Portage
+		"eclass/A.eclass":           &fstest.MapFile{Data: []byte("case ${EAPI} in\n8) : ;;\n*) die invalid ;;\nesac\n")}, // Dynamic inherited control flow requires Portage
 		"app-misc/foo/foo-1.ebuild": &fstest.MapFile{Data: []byte("INHERITED=\"A\"\nEAPI=\"8\"\n")},
 	}
 	cfs := NewMemCacheFS(fsys)
@@ -1304,5 +1303,18 @@ func TestCachePromotionCISkipped(t *testing.T) {
 	}
 	if status != CacheSkipped {
 		t.Fatalf("expected CacheSkipped due to CI mode without PortageContext, got: %v", status)
+	}
+
+	policy.RequirePortageMetadata = true
+	_, status, err = GetExpectedCacheContent(cfs, ident, parsed, policy, resolver)
+	if err == nil || status != CacheError {
+		t.Fatalf("required native metadata must not defer: status=%v err=%v", status, err)
+	}
+
+	policy.RequirePortageMetadata = false
+	policy.PortageContext = &mockPortageContext{responses: map[string]map[string]string{}}
+	_, status, err = GetExpectedCacheContent(cfs, ident, parsed, policy, resolver)
+	if err == nil || status != CacheError || !strings.Contains(err.Error(), "unexpected package query") {
+		t.Fatalf("real Portage errors must not defer: status=%v err=%v", status, err)
 	}
 }

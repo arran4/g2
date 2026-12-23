@@ -47,6 +47,10 @@ type CachePolicy struct {
 	ExplicitRepos  map[string]string // map from repo name to path
 	ReposConfPath  string            // Path to repos.conf for resolving masters
 	PortageContext PortageContext    // Interface for portageq metadata resolution
+	// RequirePortageMetadata forces native evaluation even for literal ebuilds.
+	// Use only in an isolated package-metadata environment. Missing native
+	// context is an error even in CI mode.
+	RequirePortageMetadata bool
 }
 
 // NewCachePolicy creates a new CachePolicy with the specified mode.

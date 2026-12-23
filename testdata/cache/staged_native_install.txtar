@@ -1,0 +1,33 @@
+-- input/metadata/layout.conf --
+repo-name = fixture
+masters =
+-- input/metadata/md5-cache/app-misc/pkg-1-r2 --
+DEFINED_PHASES=test
+-- input/metadata/md5-dict/app-misc/pkg-1-r2 --
+DEFINED_PHASES=test
+-- input/metadata/cache/app-misc/pkg-1-r2 --
+DEFINED_PHASES=test
+-- input/metadata/pms/app-misc/pkg-1-r2 --
+DEFINED_PHASES=test
+-- input/candidate --
+EAPI=8
+IUSE="getty systemd"
+src_install() { :; }
+-- input/portageq --
+#!/bin/sh
+set -eu
+test "$*" = 'metadata / ebuild app-misc/pkg-1-r2::fixture DEFINED_PHASES'
+stage=
+while IFS= read -r line; do
+    case "$line" in
+        "location = "*) stage=${line#location = } ;;
+    esac
+done <<END
+$PORTAGE_REPOSITORIES
+END
+test -n "$stage"
+test -f "$stage/app-misc/pkg/pkg-1-r2.ebuild"
+for cache in md5-cache md5-dict cache pms; do
+    test ! -e "$stage/metadata/$cache"
+done
+printf 'install\n'

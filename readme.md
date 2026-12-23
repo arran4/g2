@@ -16,6 +16,8 @@ It streamlines workflows by automating repetitive repository administration task
 
 ## Installation
 
+Building from source requires Go 1.26 or later. Published release binaries do not require a Go installation.
+
 ```bash
 go install github.com/arran4/g2/cmd/g2@latest
 ```
@@ -84,17 +86,21 @@ g2 manifest -sha256=true upsert-from-url https://example.com/software-1.0.tar.gz
 
 #### `verify`
 
-Verifies the `Manifest` against the actual ebuild files.
+Verifies one or more `Manifest` files against the local `.ebuild` files.
 
-*   `--fix`: Fetches/checksums missing DIST entries and commits only after all prerequisite work succeeds.
-*   `--clean`: Removes obsolete DIST entries as part of the same authoritative reconciliation when source resolution is complete.
+*   `--check <entries|content>` (default: `entries`):
+    *   `entries`: Parses ebuilds, checks required `DIST` coverage, and validates Manifest entry syntax, hash formats, required hashes, and conflicts without downloading already-present entries.
+    *   `content`: Downloads referenced `DIST` files for the targeted package(s) and verifies size and hashes against the Manifest.
+*   `--fix`: Fetches/checksums missing `DIST` entries in `entries` mode (or updates mismatched records in `content` mode) and writes atomically only after validation succeeds.
+*   `--clean`: Removes obsolete `DIST`/`EBUILD` entries when source resolution is complete and authoritative.
+*   `--format <text|json>` (default: `text`): Output format.
 
-Uncertain/incomplete source resolution causes destructive reconciliation (like `--clean` and `--fix` overwriting entries) to be refused without rewriting the Manifest.
+Uncertain/incomplete source resolution causes mutating reconciliation (`--fix` / `--clean`) to abort without rewriting the `Manifest`. Missing entries, structural errors, conflicting records, and content mismatches exit non-zero.
 
 **Usage:**
 
 ```bash
-g2 manifest verify [--fix] [--clean] [location]
+g2 manifest verify [--check entries|content] [--fix] [--clean] [--format text|json] [location...]
 ```
 
 #### `clean`
@@ -161,7 +167,17 @@ g2 ebuild <subcommand>
 * `deps <ebuild_file>`: Extract and format dependency fields.
 * `query <ebuild_file> --key <key> [--format lines]`: Query specific fields from a parsed ebuild.
 * `check-exists <ebuildDir> <version>`: Determine if any revision of a given version exists, returning exit code 0 if found and 1 if not.
-* `next-revision [--inspect <new_ebuild_file>] <ebuildDir> <version>`: Generate the next revision name and optionally inspect contents for changes.
+* `next-revision [--inspect <new_ebuild_file>] <ebuildDir> <version>`: Generate the next revision name and optionally inspect contents for changes (preserving Bash heredocs and quoted strings).
+* `upsert --dir <ebuildDir> --package <pkgName> [--version <version>] [--ignore-comments] [--overwrite] [--overwrite-if-invalid] [new_version|bump_type] [filename|-]`: Safely create, reuse, bump, repair, or overwrite an ebuild revision.
+* `deduplicate [--dry-run] [--format text|json] [--mode ci|strict] [--master-repo name=path,...] [--repos-conf path] [--use-portage] [targets...]`: Safely deduplicate superseded ebuilds, obsolete Manifest entries, and stale cache entries, deferring packages with uncertain retained sources without deleting files.
+* `install [--repo <dir>] [--atom <cat/pkg>] [--category <cat>] [--manifest <path>] [--metadata <path>] [--verify-content none|new|all] [--overwrite] [--overwrite-if-invalid] [--cache-mode ci|strict|none] [--resolve-eclasses] [--master-repo name=path,...] [--repos-conf path] [--no-repo-discovery] [--use-portage] [--dry-run] [--format text|json] <ebuild_file | - <ebuild_filename>>`: Transactionally validate, select a safe revision, reconcile package `Manifest`, update optional package `metadata.xml`, and update package-scoped `md5-cache`.
+
+#### `ebuild install` Compatibility & Migration
+
+* `g2 ebuild install` is now **package-scoped by default**: it validates the candidate ebuild, `--manifest`, and `--metadata` in memory before touching destination files, propagates Manifest/validation errors strictly, and no longer runs repository-wide `use discover`, `pkg_desc_index`, or whole-repo `cache generate` implicitly.
+* Existing callers that previously relied on whole-repo side effects should run `g2 use discover <repo>`, `g2 pkg-desc-index generate <repo>`, and `g2 cache generate <repo>` explicitly after package installation.
+* `--verify-content=none` (default) trusts valid existing Manifest entries and `--manifest <path>` facts with zero remote verification requests, while still enforcing structural Manifest validation and static ebuild validation.
+* Portage evaluation is opt-in via `--use-portage`. On mid-apply write failures, `g2` stops immediately, exits non-zero, and reports completed/failed/pending mutations without automatic rollback (use `git status` / `git checkout` / `git clean` to recover).
 
 **Example Usage:**
 
@@ -221,8 +237,8 @@ g2 overlay ebuild <subcommand>
 
 **Subcommands:**
 
-* `move <from> <to>`: Record a package move in profiles/updates.
-* `slotmove <package> <from> <to>`: Record a slot move in profiles/updates.
+* `move [--date YYYY-MM-DD] <from> <to>`: Record a package move in profiles/updates.
+* `slotmove [--date YYYY-MM-DD] <package> <from> <to>`: Record a slot move in profiles/updates.
 * `install [-category <string>] <ebuild.ebuild> [overlay_path] [-- <files...>]`: Install an ebuild into the overlay, optionally providing a specific category or additional files for the `files/` directory. Automatically triggers manifest, cache, use desc, and pkg_desc_index generation.
 
 **Example:**
@@ -482,9 +498,26 @@ g2 package <subcommand>
 The `g2 masks` command provides tools for inspecting and modifying user-level and repository-level package mask configuration (`/etc/portage/package.mask` and `package.unmask`).
 
 * `g2 masks list [<filter>]`: List all currently masked and unmasked packages across user config files and repository `profiles/package.mask` entries. An optional filter (like `::guru` or `sci-libs/onnxruntime`) can be provided.
+* `g2 masks audit [--config-root <path>] [--repos-conf <path>] [--profile <path>] [--repository <name=path>] [--format text|json]`: Audit active user `package.unmask` entries without modifying configuration or executing ebuilds.
 * `g2 masks mask <package>`: Add a package to the user's `package.mask` configuration. If `package.mask` is a directory, it creates or appends to a `g2.conf` file inside it. (e.g. `g2 masks mask sci-libs/onnxruntime::guru`)
 * `g2 masks unmask <package>`: Add a package to the user's `package.unmask` configuration. If `package.unmask` is a directory, it creates or appends to a `g2.conf` file inside it. (e.g. `g2 masks unmask sci-libs/onnxruntime::guru`)
 * `g2 masks reset <package>`: Remove all mentions of a package from the user's `package.mask` and `package.unmask` configurations, sweeping through configuration directories as well.
+
+The audit reports `required`, `non-matching`, `no-change`, `duplicate/shadowed`, or `indeterminate` for each entry, including its source file and line, matching version count, and an explanation. Required entries show versions that would become masked and the mask's source. JSON output includes entries, summary counts, and warnings; progress messages go to stderr.
+
+```bash
+g2 masks audit
+g2 masks audit --config-root /path/to/portage --profile /path/to/repo/profiles/selected --format json
+g2 masks audit --config-root /path/to/portage --profile /path/to/profile --repository overlay=/path/to/overlay
+```
+
+By default, the audit reads `repos.conf` and `make.profile` under `--config-root`. Repeat `--repository name=path` to replace repository discovery, including every required master. Input directories are traversed in lexical order; dotfiles and filenames ending in `~` or `.bak` are ignored.
+
+Classification is based on available ebuild versions, repository masks (including a single declared master), the active profile's parent cascade, and user mask/unmask rules. Exact negative rules and `-*` resets are supported. Repositories must declare their `masters` policy in `metadata/layout.conf`; use `masters =` for an independent repository. Portage profile extensions require an explicit `portage-1` profile format.
+
+Unsupported atoms (including package-name globs and USE constraints), complex multiple-master/shared-profile inheritance, unavailable profiles, and unknown slot metadata produce `indeterminate` diagnostics. Slot metadata is used only when it can be established from literal, unconditional ebuild assignments without inheritance or shell execution. Keyword acceptance, licenses, and installed packages are outside this audit.
+
+Each entry is evaluated independently. **Do not remove all duplicate/shadowed entries together:** two rules may cover each other. Re-audit after each removal. The command offers no apply/remove option.
 
 ### `pipeline`
 
@@ -641,6 +674,8 @@ Manage repository-scoped local Portage policies (masks and unmasks) beneath `/et
 ## GitHub Action
 
 You can use the [g2 GitHub Action](https://github.com/arran4/g2-action) to integrate `g2` into your CI/CD workflows. It automatically downloads and installs `g2` for use in your workflow steps.
+
+`arran4/g2-action@v1` installs a published g2 release. Its `version` input accepts `latest` or an explicit release tag such as `v0.0.103`; merging a fix does not update the binary until a release containing it is published. To deploy a particular fix, select its release tag explicitly and check the action's `Found release tag` log entry.
 
 ### Example Usage
 
