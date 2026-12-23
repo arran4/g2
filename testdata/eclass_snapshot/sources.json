@@ -1,0 +1,16 @@
+[
+  {
+    "repository": "gentoo",
+    "revision": "1f73f93e380a5f76906854a28e1ae912fe6c5d62",
+    "blob": "de383d88cf95e528e32660749a3f424be324a9ba",
+    "name": "xdg-utils",
+    "portage": "3.0.70"
+  },
+  {
+    "repository": "guru",
+    "revision": "cf5e4ae353bc8790b4ea06ca676632fdb8489d6d",
+    "blob": "cdc7bb1c283948c03e66a260ee751e179654a39a",
+    "name": "mpv-plugin",
+    "portage": "3.0.70"
+  }
+]
