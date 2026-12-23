@@ -452,6 +452,15 @@ Generate the ebuild cache for specific packages:
 g2 cache generate app-admin/sudoers-emerge app-test/app
 ```
 
+For CI verification of an already-skipped entry, `g2 cache verify` can compare
+a known eclass checksum against a small embedded, native-tested upstream
+snapshot when the missing master is not available locally. Reports identify
+the snapshot revision; a match is advisory, not verification of current
+metadata or a substitute for sources in strict mode or cache generation.
+Use `g2 cache snapshots` to list source revisions, checksums and the native
+Portage version used by release CI. Ordinary source builds have no embedded
+snapshots.
+
 ### `pkg-desc-index`
 
 Tools relating to generating and verifying `pkg_desc_index`.
