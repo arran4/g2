@@ -301,7 +301,6 @@ func TestDirectoryAndFileFormat(t *testing.T) {
 	}
 }
 
-
 // TestNewsIdentifierLongerThanTwenty verifies GLEP 42's 20-character
 // short-name recommendation is advisory, not a hard limit.
 func TestNewsIdentifierLongerThanTwenty(t *testing.T) {
