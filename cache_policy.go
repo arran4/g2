@@ -1,6 +1,13 @@
 package g2
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
+
+// ErrCacheEvaluationUnavailable indicates that CI could not authoritatively evaluate a package.
+// No cache entries for that package have been written.
+var ErrCacheEvaluationUnavailable = errors.New("authoritative evaluation unavailable")
 
 type CacheMode string
 
