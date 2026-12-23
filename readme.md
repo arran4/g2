@@ -291,8 +291,6 @@ g2 lint [flags] [<location>] [<target_package>...]
 **Subcommands:**
 
 * `g2 lint list`: Lists all available lint rules.
-
-The advisory `EuseLocalDescCompatibility` detects a local USE-description index with absent or zero-byte `profiles/use.desc`. Gentoolkit euse can skip such local descriptions even when Portage recognizes the flags. A nonempty comment-only global description file is a compatibility workaround; never invent a global flag. The lint does not modify profiles or host USE configuration.
 * `g2 lint repo [flags] [<location>]`: Lints an entire repository.
 * `g2 lint package [flags] [<location>] <target_package>...`: Lints specific packages or categories.
 * `g2 lint query [flags] [<location>] <query>`: Lints packages matching a query (e.g. `'>=app-misc/foo-v3::guru'`).
