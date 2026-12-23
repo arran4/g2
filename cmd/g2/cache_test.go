@@ -750,7 +750,7 @@ func TestDoCacheReconcile_EclassesIdempotency(t *testing.T) {
 	}
 }
 
-func TestCacheGenerateAllowDeferred(t *testing.T) {
+func TestCacheGeneratePreserveOnUnavailable(t *testing.T) {
 	repo := t.TempDir()
 	t.Setenv("PATH", t.TempDir()) // No Portage for this test.
 	for path, content := range map[string]string{
@@ -773,21 +773,21 @@ func TestCacheGenerateAllowDeferred(t *testing.T) {
 	generate := func(args ...string) error {
 		return cfg.cmdCacheGenerate(append([]string{"--repo", repo}, args...))
 	}
-	if err := generate("sys-apps/test"); !errors.Is(err, g2.ErrCacheDeferred) {
+	if err := generate("sys-apps/test"); !errors.Is(err, g2.ErrCacheEvaluationUnavailable) {
 		t.Fatalf("default generation should be nonzero: %v", err)
 	}
-	if err := generate("--allow-deferred", "sys-apps/test"); err != nil {
-		t.Fatalf("explicit CI deferral should succeed: %v", err)
+	if err := generate("--preserve-on-unavailable-metadata", "sys-apps/test"); err != nil {
+		t.Fatalf("explicit preservation on unavailable evaluation should succeed: %v", err)
 	}
 	for _, args := range [][]string{
-		{"--allow-deferred"},
-		{"--allow-deferred", "test"},
-		{"--allow-deferred", "sys-apps/test", "sys-apps/other"},
-		{"--allow-deferred", "--mode", "strict", "sys-apps/test"},
-		{"--allow-deferred", "sys-apps/missing"},
+		{"--preserve-on-unavailable-metadata"},
+		{"--preserve-on-unavailable-metadata", "test"},
+		{"--preserve-on-unavailable-metadata", "sys-apps/test", "sys-apps/other"},
+		{"--preserve-on-unavailable-metadata", "--mode", "strict", "sys-apps/test"},
+		{"--preserve-on-unavailable-metadata", "sys-apps/missing"},
 	} {
 		if err := generate(args...); err == nil {
-			t.Fatalf("invalid deferred generation accepted: %v", args)
+			t.Fatalf("invalid preservation request accepted: %v", args)
 		}
 	}
 	assertSnapshotEqual(t, before, snapshotDir(t, repo))

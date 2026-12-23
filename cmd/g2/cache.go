@@ -237,7 +237,7 @@ func (cfg *MainArgConfig) cmdCacheGenerate(args []string) error {
 	modeStr := fsFlags.String("mode", "ci", "Execution mode: ci or strict")
 	masters := fsFlags.String("master-repo", "", "Comma-separated master repository mappings: name=path")
 	reposConf := fsFlags.String("repos-conf", "", "Path to Portage repos.conf used to resolve masters")
-	allowDeferred := fsFlags.Bool("allow-deferred", false, "Allow a single qualified package to defer on unavailable CI evaluation context")
+	preserveOnUnavailable := fsFlags.Bool("preserve-on-unavailable-metadata", false, "Preserve a single qualified package cache when authoritative metadata evaluation requires unavailable eclasses or Portage in CI mode")
 	if err := fsFlags.Parse(args); err != nil {
 		return err
 	}
@@ -247,9 +247,9 @@ func (cfg *MainArgConfig) cmdCacheGenerate(args []string) error {
 	if err != nil {
 		return err
 	}
-	if *allowDeferred {
+	if *preserveOnUnavailable {
 		if policy.Mode != g2.CacheModeCI || fsFlags.NArg() != 1 || strings.Count(fsFlags.Arg(0), "/") != 1 || !fs.ValidPath(fsFlags.Arg(0)) {
-			return fmt.Errorf("--allow-deferred requires CI mode and exactly one category/package")
+			return fmt.Errorf("--preserve-on-unavailable-metadata requires CI mode and exactly one category/package")
 		}
 		info, err := fs.Stat(cfs, fsFlags.Arg(0))
 		if err != nil {
@@ -260,8 +260,8 @@ func (cfg *MainArgConfig) cmdCacheGenerate(args []string) error {
 		}
 	}
 	err = g2.GenerateCacheFS(cfs, ".", fsFlags.Args(), policy)
-	if *allowDeferred && errors.Is(err, g2.ErrCacheDeferred) {
-		fmt.Println(err)
+	if *preserveOnUnavailable && errors.Is(err, g2.ErrCacheEvaluationUnavailable) {
+		fmt.Printf("Cache preserved: %v\n", err)
 		return nil
 	}
 	if err == nil {

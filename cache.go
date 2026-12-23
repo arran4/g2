@@ -181,7 +181,7 @@ func GenerateCacheFS(cfs CacheFS, repoDir string, targetPkgs []string, policy *C
 				// Evaluate the entire retained package before any cache write.
 				type cacheUpdate struct{ path, content string }
 				var updates []cacheUpdate
-				var deferred error
+				var unavailable error
 				for _, ebuildEntry := range ebuildEntries {
 					if ebuildEntry.IsDir() || !strings.HasSuffix(ebuildEntry.Name(), ".ebuild") {
 						continue
@@ -230,9 +230,9 @@ func GenerateCacheFS(cfs CacheFS, repoDir string, targetPkgs []string, policy *C
 					}
 					if status == CacheSkipped {
 						if len(eclassResolver.MissingMasters()) > 0 {
-							deferred = fmt.Errorf("%w: cannot generate authoritative cache for %s: unavailable masters permitted by CI policy: %s", ErrCacheDeferred, ident.EbuildPath, strings.Join(eclassResolver.MissingMasters(), ", "))
+							unavailable = fmt.Errorf("%w for %s: unavailable masters permitted by CI policy: %s", ErrCacheEvaluationUnavailable, ident.EbuildPath, strings.Join(eclassResolver.MissingMasters(), ", "))
 						} else {
-							deferred = fmt.Errorf("%w: cannot generate authoritative cache for %s: Portage metadata evaluation unavailable in ci mode", ErrCacheDeferred, ident.EbuildPath)
+							unavailable = fmt.Errorf("%w for %s: Portage metadata evaluation unavailable in ci mode", ErrCacheEvaluationUnavailable, ident.EbuildPath)
 						}
 						continue
 					}
@@ -247,8 +247,8 @@ func GenerateCacheFS(cfs CacheFS, repoDir string, targetPkgs []string, policy *C
 
 					updates = append(updates, cacheUpdate{verCachePath, expectedContentStr})
 				}
-				if deferred != nil {
-					return deferred
+				if unavailable != nil {
+					return unavailable
 				}
 				for _, update := range updates {
 					verCachePath := update.path

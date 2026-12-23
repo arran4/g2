@@ -51,7 +51,7 @@ func TestGenerateCacheDynamicFailureDoesNotAttemptWrites(t *testing.T) {
 	}
 
 	err = GenerateCacheFS(fsys, ".", []string{"sys-apps/test"}, NewCachePolicy(CacheModeCI))
-	if !errors.Is(err, ErrCacheDeferred) || !strings.Contains(err.Error(), "Portage metadata evaluation unavailable in ci mode") {
+	if !errors.Is(err, ErrCacheEvaluationUnavailable) || !strings.Contains(err.Error(), "Portage metadata evaluation unavailable in ci mode") {
 		t.Fatalf("expected unresolved BDEPEND generation failure; got %v", err)
 	}
 	if len(fsys.creates) != 0 || len(fsys.removes) != 0 || len(fsys.removeAlls) != 0 {
@@ -80,7 +80,7 @@ func (f preservationReadError) Open(name string) (fs.File, error) {
 	return f.preservationSpy.Open(name)
 }
 
-func TestGenerateCacheDeferredPackageStillChecksLaterRecipes(t *testing.T) {
+func TestGenerateCacheUnavailablePackageStillChecksLaterRecipes(t *testing.T) {
 	input := fstest.MapFS{
 		"metadata/layout.conf":          {Data: []byte("cache-formats = md5-dict\nmasters =\n")},
 		"profiles/categories":           {Data: []byte("sys-apps\n")},
@@ -89,7 +89,7 @@ func TestGenerateCacheDeferredPackageStillChecksLaterRecipes(t *testing.T) {
 	}
 	f := preservationReadError{&preservationSpy{MemCacheFS: NewMemCacheFS(input)}}
 	err := GenerateCacheFS(f, ".", []string{"sys-apps/test"}, NewCachePolicy(CacheModeCI))
-	if err == nil || errors.Is(err, ErrCacheDeferred) || !errors.Is(err, fs.ErrPermission) {
+	if err == nil || errors.Is(err, ErrCacheEvaluationUnavailable) || !errors.Is(err, fs.ErrPermission) {
 		t.Fatalf("expected later hard read failure, got %v", err)
 	}
 	if len(f.creates) != 0 || len(f.removes) != 0 || len(f.removeAlls) != 0 {

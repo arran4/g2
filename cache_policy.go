@@ -5,9 +5,9 @@ import (
 	"fmt"
 )
 
-// ErrCacheDeferred indicates that CI could not authoritatively evaluate a package.
-// No cache entries for the deferred package have been written.
-var ErrCacheDeferred = errors.New("cache generation deferred")
+// ErrCacheEvaluationUnavailable indicates that CI could not authoritatively evaluate a package.
+// No cache entries for that package have been written.
+var ErrCacheEvaluationUnavailable = errors.New("authoritative evaluation unavailable")
 
 type CacheMode string
 
