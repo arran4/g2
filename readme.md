@@ -105,7 +105,7 @@ g2 manifest verify [--check entries|content] [--fix] [--clean] [--format text|js
 
 #### `clean`
 
-Cleans up unused entries from the `Manifest` file, safely skipping directories containing any ebuild with incomplete or external sources (e.g., eclasses).
+Cleans up unused entries from a package's `Manifest` file, safely skipping directories containing any ebuild with incomplete or external sources (e.g., eclasses). Pass a package directory containing at least one ebuild or its Manifest file; repository roots and non-package directories are rejected.
 
 **Usage:**
 

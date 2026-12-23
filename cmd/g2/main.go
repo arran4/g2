@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/arran4/g2"
+	"io/fs"
 	"log"
 	"net/http"
 	_ "net/http/pprof"
@@ -539,15 +540,46 @@ func (cfg *CmdManifestArgConfig) cmdClean(args []string) error {
 
 	log.Printf("Processing directory: %s", directory)
 
-	manifest, err := g2.ParseManifest(manifestPath)
+	return cleanPackageManifest(os.DirFS(directory), filepath.Base(manifestPath), func(data []byte) error {
+		return os.WriteFile(manifestPath, data, 0644)
+	})
+}
+
+func cleanPackageManifest(dirFS fs.FS, manifestName string, writeManifest func([]byte) error) error {
+	// Repository-level Manifests are not package Manifests.
+	if _, err := fs.Stat(dirFS, "profiles/repo_name"); err == nil {
+		return fmt.Errorf("manifest clean requires a package directory, not a repository root")
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("checking repository root: %w", err)
+	}
+
+	entries, err := fs.ReadDir(dirFS, ".")
+	if err != nil {
+		return fmt.Errorf("reading package directory: %w", err)
+	}
+	hasEbuild := false
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".ebuild") {
+			hasEbuild = true
+			break
+		}
+	}
+	if !hasEbuild {
+		return fmt.Errorf("manifest clean requires a package directory containing an ebuild")
+	}
+
+	manifest := &g2.Manifest{}
+	content, err := fs.ReadFile(dirFS, manifestName)
+	if err == nil {
+		manifest, err = g2.ParseManifestContent(string(content))
+	} else if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
 	if err != nil {
 		return fmt.Errorf("reading manifest: %w", err)
 	}
-
-	err = g2.CleanManifest(os.DirFS(directory), ".", manifest)
-	if err != nil {
+	if err := g2.CleanManifest(dirFS, ".", manifest); err != nil {
 		return fmt.Errorf("cleaning manifest: %w", err)
 	}
-
-	return os.WriteFile(manifestPath, []byte(manifest.String()), 0644)
+	return writeManifest([]byte(manifest.String()))
 }
