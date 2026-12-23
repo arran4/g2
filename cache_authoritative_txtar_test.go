@@ -61,7 +61,7 @@ func TestAuthoritativePortageCacheTXTAR(t *testing.T) {
 						delete(values, "DEFINED_PHASES")
 						return values, nil
 					}
-					for _, l := range strings.Split(string(input["response"].Data), "\n") {
+					for l := range strings.SplitSeq(string(input["response"].Data), "\n") {
 						if k, v, ok := strings.Cut(l, "="); ok {
 							values[k] = v
 						}
