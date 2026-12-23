@@ -1,6 +1,13 @@
 package g2
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
+
+// ErrCacheDeferred indicates that CI could not authoritatively evaluate a package.
+// No cache entries for the deferred package have been written.
+var ErrCacheDeferred = errors.New("cache generation deferred")
 
 type CacheMode string
 

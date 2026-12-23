@@ -237,6 +237,7 @@ func (cfg *MainArgConfig) cmdCacheGenerate(args []string) error {
 	modeStr := fsFlags.String("mode", "ci", "Execution mode: ci or strict")
 	masters := fsFlags.String("master-repo", "", "Comma-separated master repository mappings: name=path")
 	reposConf := fsFlags.String("repos-conf", "", "Path to Portage repos.conf used to resolve masters")
+	allowDeferred := fsFlags.Bool("allow-deferred", false, "Allow a single qualified package to defer on unavailable CI evaluation context")
 	if err := fsFlags.Parse(args); err != nil {
 		return err
 	}
@@ -246,7 +247,23 @@ func (cfg *MainArgConfig) cmdCacheGenerate(args []string) error {
 	if err != nil {
 		return err
 	}
+	if *allowDeferred {
+		if policy.Mode != g2.CacheModeCI || fsFlags.NArg() != 1 || strings.Count(fsFlags.Arg(0), "/") != 1 || !fs.ValidPath(fsFlags.Arg(0)) {
+			return fmt.Errorf("--allow-deferred requires CI mode and exactly one category/package")
+		}
+		info, err := fs.Stat(cfs, fsFlags.Arg(0))
+		if err != nil {
+			return fmt.Errorf("checking target package: %w", err)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("target package must be a directory")
+		}
+	}
 	err = g2.GenerateCacheFS(cfs, ".", fsFlags.Args(), policy)
+	if *allowDeferred && errors.Is(err, g2.ErrCacheDeferred) {
+		fmt.Println(err)
+		return nil
+	}
 	if err == nil {
 		fmt.Println("Cache generation completed successfully.")
 	}

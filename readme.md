@@ -437,7 +437,7 @@ generation boundaries. The following features remain scoped for future implement
 **Example:**
 
 Generate the ebuild cache for the current overlay:
-`g2 cache generate` parses and statically evaluates repository ebuilds into `md5-dict` entries. The process fails-closed for correctness: literal list multiline metadata is safely normalized to space-separated values. Unsupported multiline scalar metadata (e.g. multi-line `DESCRIPTION`) or dynamic ebuild execution (like unresolved shell or eclass function outputs) requires an active Portage (`portageq`) environment. In CI mode, missing Portage context is reported explicitly as an authorized skip rather than an error or false verification, leaving existing cache entries intact. Strict mode enforces hermetic availability and fails if the required evaluation context is missing.
+`g2 cache generate` parses and statically evaluates repository ebuilds into `md5-dict` entries. The process fails-closed for correctness: literal list multiline metadata is safely normalized to space-separated values. Unsupported multiline scalar metadata (e.g. multi-line `DESCRIPTION`) or dynamic ebuild execution (like unresolved shell or eclass function outputs) requires an active Portage (`portageq`) environment. In CI mode, missing required evaluation context defers the package before any cache entries for it are written. Generation reports the deferral and exits nonzero by default. Strict mode fails if required evaluation context is missing.
 
 ```bash
 g2 cache generate
@@ -451,6 +451,14 @@ Generate the ebuild cache for specific packages:
 ```bash
 g2 cache generate app-admin/sudoers-emerge app-test/app
 ```
+
+To allow a single CI package to defer generation without changing its existing cache:
+
+```bash
+g2 cache generate --allow-deferred app-admin/sudoers-emerge
+```
+
+Other failures remain errors. A deferred result does not certify that the existing cache is current.
 
 ### `pkg-desc-index`
 

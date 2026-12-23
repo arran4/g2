@@ -178,6 +178,10 @@ func GenerateCacheFS(cfs CacheFS, repoDir string, targetPkgs []string, policy *C
 					return fmt.Errorf("reading package directory %s: %w", pkgPath, err)
 				}
 
+				// Evaluate the entire retained package before any cache write.
+				type cacheUpdate struct{ path, content string }
+				var updates []cacheUpdate
+				var deferred error
 				for _, ebuildEntry := range ebuildEntries {
 					if ebuildEntry.IsDir() || !strings.HasSuffix(ebuildEntry.Name(), ".ebuild") {
 						continue
@@ -226,9 +230,11 @@ func GenerateCacheFS(cfs CacheFS, repoDir string, targetPkgs []string, policy *C
 					}
 					if status == CacheSkipped {
 						if len(eclassResolver.MissingMasters()) > 0 {
-							return fmt.Errorf("cannot generate authoritative cache for %s: unavailable masters permitted by CI policy: %s", ident.EbuildPath, strings.Join(eclassResolver.MissingMasters(), ", "))
+							deferred = fmt.Errorf("%w: cannot generate authoritative cache for %s: unavailable masters permitted by CI policy: %s", ErrCacheDeferred, ident.EbuildPath, strings.Join(eclassResolver.MissingMasters(), ", "))
+						} else {
+							deferred = fmt.Errorf("%w: cannot generate authoritative cache for %s: Portage metadata evaluation unavailable in ci mode", ErrCacheDeferred, ident.EbuildPath)
 						}
-						return fmt.Errorf("cannot generate authoritative cache for %s: Portage metadata evaluation unavailable in ci mode", ident.EbuildPath)
+						continue
 					}
 
 					existingContent, err := fs.ReadFile(cfs, verCachePath)
@@ -239,7 +245,14 @@ func GenerateCacheFS(cfs CacheFS, repoDir string, targetPkgs []string, policy *C
 						return fmt.Errorf("reading existing cache file %s: %w", verCachePath, err)
 					}
 
-					cacheDir := filepath.ToSlash(filepath.Dir(ident.CachePath))
+					updates = append(updates, cacheUpdate{verCachePath, expectedContentStr})
+				}
+				if deferred != nil {
+					return deferred
+				}
+				for _, update := range updates {
+					verCachePath := update.path
+					cacheDir := filepath.ToSlash(filepath.Dir(verCachePath))
 					if err := cfs.MkdirAll(cacheDir, 0755); err != nil {
 						return fmt.Errorf("creating cache directory %s: %w", cacheDir, err)
 					}
@@ -248,7 +261,7 @@ func GenerateCacheFS(cfs CacheFS, repoDir string, targetPkgs []string, policy *C
 					if err != nil {
 						return fmt.Errorf("creating cache file %s: %w", verCachePath, err)
 					}
-					if _, err := f.Write([]byte(expectedContentStr)); err != nil {
+					if _, err := f.Write([]byte(update.content)); err != nil {
 						_ = f.Close()
 						return fmt.Errorf("writing cache file %s: %w", verCachePath, err)
 					}
