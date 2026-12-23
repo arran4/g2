@@ -460,6 +460,16 @@ g2 cache generate --skip-on-unavailable-metadata app-admin/sudoers-emerge
 
 Other failures remain errors. Preserving the cache does not certify that its entries are current or complete.
 
+For CI verification of an already-skipped entry, `g2 cache verify` can compare
+a known eclass checksum against a small embedded catalogue of native-tested
+upstream checksums when the missing master is not available locally. Reports identify
+the snapshot revision; a match is advisory, not verification of current
+metadata or a substitute for sources in strict mode or cache generation.
+Use `g2 cache snapshots` to list source revisions, checksums and the native
+Portage version used by release CI. Release builds fetch pinned source files
+for native evaluation and embed only checksums and provenance, not code.
+Ordinary source builds have no embedded snapshots.
+
 ### `pkg-desc-index`
 
 Tools relating to generating and verifying `pkg_desc_index`.

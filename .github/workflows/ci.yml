@@ -360,6 +360,19 @@ jobs:
           cache: true
       - name: Test
         run: go test ./... -v
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Linux'
+        with:
+          python-version: '3.12'
+      - name: Generate and verify embedded eclass checksums
+        if: runner.os == 'Linux'
+        run: |
+          python -m venv "$RUNNER_TEMP/g2-portage"
+          printf '%s\n' 'portage==3.0.70 --hash=sha256:f4d5924b3af447bee4a9be21ceaff4b624bf3da8607ac671b7398a420d9a4a09' |
+            "$RUNNER_TEMP/g2-portage/bin/python" -m pip install --require-hashes --only-binary=:all: --no-deps -r /dev/stdin
+          PATH="$RUNNER_TEMP/g2-portage/bin:$PATH" G2_TEST_NATIVE_ECLASS_SNAPSHOT=1 G2_GENERATE_ECLASS_SNAPSHOT="$PWD/snapshots/eclasses.json" go test -count=1 -v -run '^TestEclassSnapshot(SourceIdentity|NativePortage)$' .
+          G2_EXPECT_ECLASS_SNAPSHOT=1 go test -tags=g2_eclass_snapshot -count=1 -run '^TestEmbeddedEclassSnapshotData$' .
+          go run -tags=g2_eclass_snapshot ./cmd/g2 cache snapshots
 
   go-vet:
     name: Go vet
@@ -570,6 +583,17 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generate and verify embedded eclass checksums
+        run: |
+          python -m venv "$RUNNER_TEMP/g2-portage"
+          printf '%s\n' 'portage==3.0.70 --hash=sha256:f4d5924b3af447bee4a9be21ceaff4b624bf3da8607ac671b7398a420d9a4a09' |
+            "$RUNNER_TEMP/g2-portage/bin/python" -m pip install --require-hashes --only-binary=:all: --no-deps -r /dev/stdin
+          PATH="$RUNNER_TEMP/g2-portage/bin:$PATH" G2_TEST_NATIVE_ECLASS_SNAPSHOT=1 G2_GENERATE_ECLASS_SNAPSHOT="$PWD/snapshots/eclasses.json" go test -count=1 -v -run '^TestEclassSnapshot(SourceIdentity|NativePortage)$' .
+          G2_EXPECT_ECLASS_SNAPSHOT=1 go test -tags=g2_eclass_snapshot -count=1 -run '^TestEmbeddedEclassSnapshotData$' .
+          go run -tags=g2_eclass_snapshot ./cmd/g2 cache snapshots
       - name: Determine GoReleaser Args
         id: args
         env:
@@ -588,6 +612,7 @@ jobs:
           version: latest
           args: ${{ steps.args.outputs.args }}
         env:
+          GOFLAGS: -tags=g2_eclass_snapshot
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAP_GITHUB_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
 

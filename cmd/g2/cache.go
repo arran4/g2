@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"os"
@@ -19,6 +20,7 @@ func (cfg *MainArgConfig) cmdCache(args []string) error {
 		fmt.Printf("Usage:\n")
 		fmt.Printf("\t%s\n", strings.Join(cfg.Args, " "))
 		fmt.Printf("\t\t %s \t\t %s\n", "verify", "To verify cache exists for ebuilds")
+		fmt.Printf("\t\t %s \t\t %s\n", "snapshots", "To list embedded tested eclass checksums")
 		fmt.Printf("\t\t %s \t %s\n", "generate [packages...]", "To generate cache for ebuilds. Can optionally specify packages to generate.")
 		fmt.Printf("\t\t %s \t\t %s\n", "set-method", "To set the cache method in layout.conf")
 		fmt.Printf("\t\t %s \t\t %s\n", "list-methods", "To list available cache methods")
@@ -39,6 +41,8 @@ func (cfg *MainArgConfig) cmdCache(args []string) error {
 	cfg.Args = append(cfg.Args, cmd)
 
 	switch cmd {
+	case "snapshots":
+		return listEmbeddedEclassSnapshots(os.Stdout, fs.Args()[1:])
 	case "verify":
 		return cfg.cmdCacheVerify(fs.Args()[1:])
 	case "generate":
@@ -60,6 +64,26 @@ func (cfg *MainArgConfig) cmdCache(args []string) error {
 	}
 }
 
+func listEmbeddedEclassSnapshots(w io.Writer, args []string) error {
+	if len(args) != 0 {
+		return fmt.Errorf("cache snapshots takes no arguments")
+	}
+	snapshots, err := g2.EmbeddedEclassSnapshots()
+	if err != nil {
+		return err
+	}
+	if len(snapshots) == 0 {
+		_, err := fmt.Fprintln(w, "No embedded eclass snapshots in this build.")
+		return err
+	}
+	for _, s := range snapshots {
+		if _, err := fmt.Fprintf(w, "%s@%s %s %s Portage=%s git-blob=%s\n", s.Repository, s.Revision, s.Name, s.MD5, s.Portage, s.Blob); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (cfg *MainArgConfig) cmdCacheVerify(args []string) error {
 	fsFlags := flag.NewFlagSet("verify", flag.ExitOnError)
 	repoDir := fsFlags.String("repo", ".", "Path to the repository root")
@@ -75,10 +99,10 @@ func (cfg *MainArgConfig) cmdCacheVerify(args []string) error {
 	if err != nil {
 		return err
 	}
-	return doCacheVerify(cfs, ".", policy)
+	return doCacheVerify(cfs, ".", policy, os.DirFS("/"))
 }
 
-func doCacheVerify(cfs g2.CacheFS, repoDir string, policy *g2.CachePolicy) error {
+func doCacheVerify(cfs g2.CacheFS, repoDir string, policy *g2.CachePolicy, snapshotHostFS ...fs.FS) error {
 	layoutConfPath := filepath.ToSlash(filepath.Join(repoDir, "metadata", "layout.conf"))
 	var lc *g2.LayoutConf
 	if f, err := cfs.Open(layoutConfPath); err == nil {
@@ -158,6 +182,16 @@ func doCacheVerify(cfs g2.CacheFS, repoDir string, policy *g2.CachePolicy) error
 					fmt.Printf("Skipped %s cache for %s/%s-%s: unavailable masters permitted by CI policy: %s\n", format, ident.Category, ident.Package, ident.PVR, strings.Join(eclassResolver.MissingMasters(), ", "))
 				} else {
 					fmt.Printf("Skipped %s cache for %s/%s-%s: Portage metadata evaluation unavailable in ci mode\n", format, ident.Category, ident.Package, ident.PVR)
+				}
+				if len(snapshotHostFS) > 0 {
+					comparisons, err := eclassResolver.CompareUnavailableEclassHashes(cfs, ident.CachePath, snapshotHostFS[0])
+					if err != nil {
+						fmt.Printf("Error comparing eclass checksums for %s: %v\n", ident.CachePath, err)
+						hasErrors = true
+					}
+					for _, comparison := range comparisons {
+						fmt.Printf("%s: %s; cache verification remains skipped\n", ident.CachePath, comparison)
+					}
 				}
 				hasSkipped = true
 				continue
