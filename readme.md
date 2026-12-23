@@ -455,7 +455,7 @@ g2 cache generate app-admin/sudoers-emerge app-test/app
 To preserve a single package cache when authoritative evaluation is unavailable without failing a CI job:
 
 ```bash
-g2 cache generate --preserve-on-unavailable-metadata app-admin/sudoers-emerge
+g2 cache generate --skip-on-unavailable-metadata app-admin/sudoers-emerge
 ```
 
 Other failures remain errors. Preserving the cache does not certify that its entries are current or complete.

@@ -776,15 +776,15 @@ func TestCacheGeneratePreserveOnUnavailable(t *testing.T) {
 	if err := generate("sys-apps/test"); !errors.Is(err, g2.ErrCacheEvaluationUnavailable) {
 		t.Fatalf("default generation should be nonzero: %v", err)
 	}
-	if err := generate("--preserve-on-unavailable-metadata", "sys-apps/test"); err != nil {
+	if err := generate("--skip-on-unavailable-metadata", "sys-apps/test"); err != nil {
 		t.Fatalf("explicit preservation on unavailable evaluation should succeed: %v", err)
 	}
 	for _, args := range [][]string{
-		{"--preserve-on-unavailable-metadata"},
-		{"--preserve-on-unavailable-metadata", "test"},
-		{"--preserve-on-unavailable-metadata", "sys-apps/test", "sys-apps/other"},
-		{"--preserve-on-unavailable-metadata", "--mode", "strict", "sys-apps/test"},
-		{"--preserve-on-unavailable-metadata", "sys-apps/missing"},
+		{"--skip-on-unavailable-metadata"},
+		{"--skip-on-unavailable-metadata", "test"},
+		{"--skip-on-unavailable-metadata", "sys-apps/test", "sys-apps/other"},
+		{"--skip-on-unavailable-metadata", "--mode", "strict", "sys-apps/test"},
+		{"--skip-on-unavailable-metadata", "sys-apps/missing"},
 	} {
 		if err := generate(args...); err == nil {
 			t.Fatalf("invalid preservation request accepted: %v", args)
