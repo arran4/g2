@@ -70,17 +70,19 @@ type ManifestContentMismatch struct {
 
 // ReconcileManifestOptions configures staged Manifest reconciliation and verification.
 type ReconcileManifestOptions struct {
-	FS                 fs.FS
-	Dir                string
-	ExistingManifest   *Manifest
-	SuppliedFacts      *Manifest
-	RetainedDistFiles  map[string]bool
-	CandidateDistFiles map[string]bool
-	Hashes             []string
-	VerifyContent      VerifyContentMode
-	Fix                bool
-	Clean              bool
-	Fetcher            ManifestFetcher
+	FS                           fs.FS
+	Dir                          string
+	ExistingManifest             *Manifest
+	SuppliedFacts                *Manifest
+	RetainedDistFiles            map[string]bool
+	CandidateDistFiles           map[string]bool
+	Hashes                       []string
+	VerifyContent                VerifyContentMode
+	Fix                          bool
+	Clean                        bool
+	AllowFixWithUncertainSources bool
+	FailOnContentMismatch        bool
+	Fetcher                      ManifestFetcher
 }
 
 // ManifestReconcileResult holds the staged Manifest and full reconciliation diagnostics.
@@ -579,7 +581,7 @@ func ReconcileManifest(opts ReconcileManifestOptions) (*ManifestReconcileResult,
 	}
 
 	// Refuse destructive or mutating reconciliation when any ebuild source set is uncertain.
-	if len(result.UncertainEbuilds) > 0 && (opts.Fix || opts.Clean) {
+	if len(result.UncertainEbuilds) > 0 && (opts.Clean || (opts.Fix && !opts.AllowFixWithUncertainSources)) {
 		return result, fmt.Errorf("aborting: source resolution is incomplete or uncertain for %v", result.UncertainEbuilds)
 	}
 
@@ -691,7 +693,7 @@ func ReconcileManifest(opts ReconcileManifestOptions) (*ManifestReconcileResult,
 			}
 			ok, diffs := checksumsMatchEntry(effectiveEntry, cs, opts.Hashes)
 			if !ok {
-				if opts.Fix {
+				if opts.Fix && !opts.FailOnContentMismatch {
 					if opts.RetainedDistFiles[filename] {
 						conflict := ManifestConflict{
 							Filename: filename,

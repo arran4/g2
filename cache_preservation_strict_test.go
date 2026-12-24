@@ -2,10 +2,12 @@ package g2
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"io/fs"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"golang.org/x/tools/txtar"
 )
@@ -48,8 +50,8 @@ func TestGenerateCacheDynamicFailureDoesNotAttemptWrites(t *testing.T) {
 		before[name] = bytes.Clone(file.Data)
 	}
 
-	err = GenerateCacheFS(fsys, ".", nil, NewCachePolicy(CacheModeCI))
-	if err == nil || !strings.Contains(err.Error(), "Portage metadata evaluation unavailable in ci mode") {
+	err = GenerateCacheFS(fsys, ".", []string{"sys-apps/test"}, NewCachePolicy(CacheModeCI))
+	if !errors.Is(err, ErrCacheEvaluationUnavailable) || !strings.Contains(err.Error(), "Portage metadata evaluation unavailable in ci mode") {
 		t.Fatalf("expected unresolved BDEPEND generation failure; got %v", err)
 	}
 	if len(fsys.creates) != 0 || len(fsys.removes) != 0 || len(fsys.removeAlls) != 0 {
@@ -66,5 +68,31 @@ func TestGenerateCacheDynamicFailureDoesNotAttemptWrites(t *testing.T) {
 		if !bytes.Equal(original, got) {
 			t.Fatalf("original file %s changed: before=%q after=%q", name, original, got)
 		}
+	}
+}
+
+type preservationReadError struct{ *preservationSpy }
+
+func (f preservationReadError) Open(name string) (fs.File, error) {
+	if name == "sys-apps/test/test-2.0.ebuild" {
+		return nil, fs.ErrPermission
+	}
+	return f.preservationSpy.Open(name)
+}
+
+func TestGenerateCacheUnavailablePackageStillChecksLaterRecipes(t *testing.T) {
+	input := fstest.MapFS{
+		"metadata/layout.conf":          {Data: []byte("cache-formats = md5-dict\nmasters =\n")},
+		"profiles/categories":           {Data: []byte("sys-apps\n")},
+		"sys-apps/test/test-1.0.ebuild": {Data: []byte("EAPI=8\nSLOT=0\nBDEPEND=\"$(llvm_gen_dep clang)\"\n")},
+		"sys-apps/test/test-2.0.ebuild": {Data: []byte("EAPI=8\nSLOT=0\n")},
+	}
+	f := preservationReadError{&preservationSpy{MemCacheFS: NewMemCacheFS(input)}}
+	err := GenerateCacheFS(f, ".", []string{"sys-apps/test"}, NewCachePolicy(CacheModeCI))
+	if err == nil || errors.Is(err, ErrCacheEvaluationUnavailable) || !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("expected later hard read failure, got %v", err)
+	}
+	if len(f.creates) != 0 || len(f.removes) != 0 || len(f.removeAlls) != 0 {
+		t.Fatalf("unexpected mutation: creates=%v removes=%v removeAlls=%v", f.creates, f.removes, f.removeAlls)
 	}
 }

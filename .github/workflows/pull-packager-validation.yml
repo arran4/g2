@@ -1,12 +1,18 @@
 name: Pull Packager candidate verification
 on:
   pull_request:
+    paths:
+      - .pull-packaging.txtar
+      - .goreleaser.yml
+      - .github/workflows/ci.yml
+      - .github/workflows/pull-packager-validation.yml
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   candidate:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -14,13 +20,18 @@ jobs:
       - uses: arran4/pull-packager@latest
         with:
           mode: release
-          tag: v0.0.109
-          output: candidate
-          targets: cask,arch,nix,ebuild-binary,scoop,winget,chocolatey
-      - name: Verify package index
-        run: jq -e '.files | length > 0' candidate/pull-packager-index.json
+          tag: v0.0.112
+      - name: Verify package index and retained package identities
+        run: |
+          set -euo pipefail
+          jq -e '.files | any(.target == "cask" and .path == "Casks/g2.rb")' candidate/pull-packager-index.json
+          jq -e '.files | any(.target == "ebuild" and .path == "app-admin/g2-bin/g2-bin-0.0.112.ebuild")' candidate/pull-packager-index.json
+          grep -F 'linux_armv6.tar.gz' candidate/g2-bin-0.0.112.ebuild
+          grep -E '^[[:space:]]*exeinto "?/opt/bin"?$' candidate/g2-bin-0.0.112.ebuild
+          grep -F 'doman ' candidate/g2-bin-0.0.112.ebuild
       - uses: actions/upload-artifact@v4
         with:
           name: package-candidate
           path: candidate/
           if-no-files-found: error
+          retention-days: 1

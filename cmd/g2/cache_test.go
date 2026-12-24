@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"github.com/arran4/g2"
 	"io"
 	"io/fs"
@@ -747,4 +748,47 @@ func TestDoCacheReconcile_EclassesIdempotency(t *testing.T) {
 	if spy.creates > 0 || spy.removes > 0 || spy.removesAll > 0 {
 		t.Fatalf("expected no mutations after master eclass repair, got %d creates, %d removes, %d removesAll", spy.creates, spy.removes, spy.removesAll)
 	}
+}
+
+func TestCacheGeneratePreserveOnUnavailable(t *testing.T) {
+	repo := t.TempDir()
+	t.Setenv("PATH", t.TempDir()) // No Portage for this test.
+	for path, content := range map[string]string{
+		"metadata/layout.conf":                 "cache-formats = md5-dict\nmasters =\n",
+		"profiles/categories":                  "sys-apps\n",
+		"sys-apps/test/test-0.9.ebuild":        "EAPI=8\nSLOT=0\n",
+		"sys-apps/test/test-1.0.ebuild":        "EAPI=8\nSLOT=0\nBDEPEND=\"$(llvm_gen_dep clang)\"\n",
+		"metadata/md5-cache/sys-apps/test-0.9": "old cache\n",
+	} {
+		path = filepath.Join(repo, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := &MainArgConfig{}
+	before := snapshotDir(t, repo)
+	generate := func(args ...string) error {
+		return cfg.cmdCacheGenerate(append([]string{"--repo", repo}, args...))
+	}
+	if err := generate("sys-apps/test"); !errors.Is(err, g2.ErrCacheEvaluationUnavailable) {
+		t.Fatalf("default generation should be nonzero: %v", err)
+	}
+	if err := generate("--skip-on-unavailable-metadata", "sys-apps/test"); err != nil {
+		t.Fatalf("explicit preservation on unavailable evaluation should succeed: %v", err)
+	}
+	for _, args := range [][]string{
+		{"--skip-on-unavailable-metadata"},
+		{"--skip-on-unavailable-metadata", "test"},
+		{"--skip-on-unavailable-metadata", "sys-apps/test", "sys-apps/other"},
+		{"--skip-on-unavailable-metadata", "--mode", "strict", "sys-apps/test"},
+		{"--skip-on-unavailable-metadata", "sys-apps/missing"},
+	} {
+		if err := generate(args...); err == nil {
+			t.Fatalf("invalid preservation request accepted: %v", args)
+		}
+	}
+	assertSnapshotEqual(t, before, snapshotDir(t, repo))
 }

@@ -1,0 +1,20 @@
+-- input/fixture --
+failure
+-- input/metadata/layout.conf --
+repo-name = fixture
+masters =
+cache-formats = md5-dict
+-- input/profiles/categories --
+app-misc
+-- input/app-misc/pkg/pkg-1-r2.ebuild --
+EAPI=8
+DESCRIPTION="Fixture"
+IUSE="getty systemd"
+LICENSE="MIT"
+SLOT="0"
+-- input/metadata/md5-cache/app-misc/pkg-1-r2 --
+old=preserved
+-- input/metadata/md5-cache/app-misc/unrelated-9 --
+other=preserved
+-- input/error --
+fixture native failure

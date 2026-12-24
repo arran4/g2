@@ -178,6 +178,10 @@ func GenerateCacheFS(cfs CacheFS, repoDir string, targetPkgs []string, policy *C
 					return fmt.Errorf("reading package directory %s: %w", pkgPath, err)
 				}
 
+				// Evaluate the entire retained package before any cache write.
+				type cacheUpdate struct{ path, content string }
+				var updates []cacheUpdate
+				var unavailable error
 				for _, ebuildEntry := range ebuildEntries {
 					if ebuildEntry.IsDir() || !strings.HasSuffix(ebuildEntry.Name(), ".ebuild") {
 						continue
@@ -226,9 +230,11 @@ func GenerateCacheFS(cfs CacheFS, repoDir string, targetPkgs []string, policy *C
 					}
 					if status == CacheSkipped {
 						if len(eclassResolver.MissingMasters()) > 0 {
-							return fmt.Errorf("cannot generate authoritative cache for %s: unavailable masters permitted by CI policy: %s", ident.EbuildPath, strings.Join(eclassResolver.MissingMasters(), ", "))
+							unavailable = fmt.Errorf("%w for %s: unavailable masters permitted by CI policy: %s", ErrCacheEvaluationUnavailable, ident.EbuildPath, strings.Join(eclassResolver.MissingMasters(), ", "))
+						} else {
+							unavailable = fmt.Errorf("%w for %s: Portage metadata evaluation unavailable in ci mode", ErrCacheEvaluationUnavailable, ident.EbuildPath)
 						}
-						return fmt.Errorf("cannot generate authoritative cache for %s: Portage metadata evaluation unavailable in ci mode", ident.EbuildPath)
+						continue
 					}
 
 					existingContent, err := fs.ReadFile(cfs, verCachePath)
@@ -239,7 +245,14 @@ func GenerateCacheFS(cfs CacheFS, repoDir string, targetPkgs []string, policy *C
 						return fmt.Errorf("reading existing cache file %s: %w", verCachePath, err)
 					}
 
-					cacheDir := filepath.ToSlash(filepath.Dir(ident.CachePath))
+					updates = append(updates, cacheUpdate{verCachePath, expectedContentStr})
+				}
+				if unavailable != nil {
+					return unavailable
+				}
+				for _, update := range updates {
+					verCachePath := update.path
+					cacheDir := filepath.ToSlash(filepath.Dir(verCachePath))
 					if err := cfs.MkdirAll(cacheDir, 0755); err != nil {
 						return fmt.Errorf("creating cache directory %s: %w", cacheDir, err)
 					}
@@ -248,7 +261,7 @@ func GenerateCacheFS(cfs CacheFS, repoDir string, targetPkgs []string, policy *C
 					if err != nil {
 						return fmt.Errorf("creating cache file %s: %w", verCachePath, err)
 					}
-					if _, err := f.Write([]byte(expectedContentStr)); err != nil {
+					if _, err := f.Write([]byte(update.content)); err != nil {
 						_ = f.Close()
 						return fmt.Errorf("writing cache file %s: %w", verCachePath, err)
 					}
@@ -430,16 +443,20 @@ func GetExpectedCacheContent(cfs CacheFS, ident CacheIdentity, ebuild *Ebuild, p
 		return "", CacheError, fmt.Errorf("ebuild %s has no parsed metadata", ident.EbuildPath)
 	}
 
-	needsPortage := needsPortageEvaluation(ebuild)
+	requirePortage := policy != nil && policy.RequirePortageMetadata
+	needsPortage := requirePortage || needsPortageEvaluation(ebuild)
 
 	metadataVars := make(map[string]string)
 	maps.Copy(metadataVars, ebuild.Vars)
 
-	if needsPortage {
+	evaluateWithPortage := func(reason error) (string, CacheResultStatus, error) {
 		if policy == nil || policy.PortageContext == nil || ident.RepoName == "" {
-			if policy != nil && policy.Mode == CacheModeStrict {
+			if requirePortage || (policy != nil && policy.Mode == CacheModeStrict) {
 				if ident.RepoName == "" {
 					return "", CacheError, fmt.Errorf("ebuild %s requires Portage evaluation but repository name is not defined in layout.conf or profiles/repo_name", ident.EbuildPath)
+				}
+				if reason != nil {
+					return "", CacheError, fmt.Errorf("ebuild %s requires Portage evaluation but Portage context is unavailable in strict mode: %w", ident.EbuildPath, reason)
 				}
 				// To preserve existing behavior in strict mode tests:
 				if ebuild.SrcUriUncertain {
@@ -470,7 +487,7 @@ func GetExpectedCacheContent(cfs CacheFS, ident CacheIdentity, ebuild *Ebuild, p
 		resolvedVars, err := policy.PortageContext.QueryMetadata(ident.RepoName, ident.Category, ident.Package, ident.PVR, queryKeys)
 		if err != nil {
 			if errors.Is(err, ErrPortageUnavailable) {
-				if policy.Mode == CacheModeCI {
+				if policy.Mode == CacheModeCI && !requirePortage {
 					return "", CacheSkipped, nil
 				}
 				return "", CacheError, fmt.Errorf("ebuild %s requires Portage evaluation but Portage capability unavailable in strict mode: %w", ident.EbuildPath, err)
@@ -487,6 +504,16 @@ func GetExpectedCacheContent(cfs CacheFS, ident CacheIdentity, ebuild *Ebuild, p
 			}
 			metadataVars[key] = val
 		}
+		if requirePortage && metadataVars["DEFINED_PHASES"] == "" {
+			metadataVars["DEFINED_PHASES"] = "-"
+		}
+		return "", CacheDrift, nil
+	}
+	if needsPortage {
+		_, status, err := evaluateWithPortage(nil)
+		if err != nil || status == CacheSkipped {
+			return "", status, err
+		}
 	}
 
 	var eclassParts []string
@@ -497,9 +524,18 @@ func GetExpectedCacheContent(cfs CacheFS, ident CacheIdentity, ebuild *Ebuild, p
 			closureResult, err = eclassClosureAuthoritative(eclassResolver, strings.Fields(inherited))
 		} else {
 			closureResult, err = eclassClosure(eclassResolver, strings.Fields(inherited), map[string]bool{}, map[string]bool{})
+			var needsPortageErr *NeedsPortageError
+			if errors.As(err, &needsPortageErr) {
+				_, status, evalErr := evaluateWithPortage(needsPortageErr)
+				if evalErr != nil || status == CacheSkipped {
+					return "", status, evalErr
+				}
+				inherited = metadataVars["INHERITED"]
+				closureResult, err = eclassClosureAuthoritative(eclassResolver, strings.Fields(inherited))
+			}
 		}
 		if err != nil {
-			if policy.Mode == CacheModeCI && len(eclassResolver.MissingMasters()) > 0 && strings.Contains(err.Error(), "unavailable masters") {
+			if policy != nil && policy.Mode == CacheModeCI && !requirePortage && len(eclassResolver.MissingMasters()) > 0 && strings.Contains(err.Error(), "unavailable masters") {
 				return "", CacheSkipped, nil
 			}
 			return "", CacheError, fmt.Errorf("resolving required eclass metadata for %s: %w", ident.EbuildPath, err)
@@ -567,6 +603,12 @@ func CompareCacheEntry(cfs CacheFS, cachePath, expected string) CacheResult {
 	return CacheResult{Status: CacheVerified, Path: cachePath, Message: "cache entry matches canonical metadata"}
 }
 
+// NeedsPortageError identifies an eclass that must be evaluated by Portage.
+type NeedsPortageError struct{ Err error }
+
+func (e *NeedsPortageError) Error() string { return e.Err.Error() }
+func (e *NeedsPortageError) Unwrap() error { return e.Err }
+
 type EclassClosureResult struct {
 	Inherited []string
 	Eclasses  []string
@@ -593,16 +635,16 @@ func eclassClosure(resolver *EclassResolver, names []string, visiting, seen map[
 			return fmt.Errorf("parsing eclass %q from repository %q: %w", name, repo.Name, err)
 		}
 		if parsed.SrcUriUncertain {
-			return fmt.Errorf("eclass %q from repository %q contains control flow or an unmodelled command; canonical cache metadata requires Portage evaluation", name, repo.Name)
+			return &NeedsPortageError{Err: fmt.Errorf("eclass %q from repository %q contains control flow or an unmodelled command; canonical cache metadata requires Portage evaluation", name, repo.Name)}
 		}
 		for key := range parsed.UncertainVars {
 			if isCacheVariable(key) {
-				return fmt.Errorf("eclass %q from repository %q has unresolved %s; canonical cache metadata requires Portage evaluation", name, repo.Name, key)
+				return &NeedsPortageError{Err: fmt.Errorf("eclass %q from repository %q has unresolved %s; canonical cache metadata requires Portage evaluation", name, repo.Name, key)}
 			}
 		}
 		for key, value := range parsed.Vars {
 			if key != "INHERITED" && value != "" && isCacheVariable(key) {
-				return fmt.Errorf("eclass %q from repository %q contributes %s; canonical cache metadata requires Portage evaluation", name, repo.Name, key)
+				return &NeedsPortageError{Err: fmt.Errorf("eclass %q from repository %q contributes %s; canonical cache metadata requires Portage evaluation", name, repo.Name, key)}
 			}
 		}
 		for child := range strings.FieldsSeq(parsed.Vars["INHERITED"]) {

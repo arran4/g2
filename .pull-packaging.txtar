@@ -10,7 +10,8 @@
     "chocolatey": {},
     "ebuild-binary": {
       "category": "app-admin",
-      "arm-variant": "armv6"
+      "arm-variant": "armv6",
+      "bindir": "/opt/bin"
     }
   }
 }

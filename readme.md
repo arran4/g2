@@ -169,6 +169,15 @@ g2 ebuild <subcommand>
 * `check-exists <ebuildDir> <version>`: Determine if any revision of a given version exists, returning exit code 0 if found and 1 if not.
 * `next-revision [--inspect <new_ebuild_file>] <ebuildDir> <version>`: Generate the next revision name and optionally inspect contents for changes (preserving Bash heredocs and quoted strings).
 * `upsert --dir <ebuildDir> --package <pkgName> [--version <version>] [--ignore-comments] [--overwrite] [--overwrite-if-invalid] [new_version|bump_type] [filename|-]`: Safely create, reuse, bump, repair, or overwrite an ebuild revision.
+* `deduplicate [--dry-run] [--format text|json] [--mode ci|strict] [--master-repo name=path,...] [--repos-conf path] [--use-portage] [targets...]`: Safely deduplicate superseded ebuilds, obsolete Manifest entries, and stale cache entries, deferring packages with uncertain retained sources without deleting files.
+* `install [--repo <dir>] [--atom <cat/pkg>] [--category <cat>] [--manifest <path>] [--metadata <path>] [--verify-content none|new|all] [--overwrite] [--overwrite-if-invalid] [--cache-mode ci|strict|none] [--resolve-eclasses] [--master-repo name=path,...] [--repos-conf path] [--no-repo-discovery] [--use-portage] [--dry-run] [--format text|json] <ebuild_file | - <ebuild_filename>>`: Transactionally validate, select a safe revision, reconcile package `Manifest`, update optional package `metadata.xml`, and update package-scoped `md5-cache`.
+
+#### `ebuild install` Compatibility & Migration
+
+* `g2 ebuild install` is now **package-scoped by default**: it validates the candidate ebuild, `--manifest`, and `--metadata` in memory before touching destination files, propagates Manifest/validation errors strictly, and no longer runs repository-wide `use discover`, `pkg_desc_index`, or whole-repo `cache generate` implicitly.
+* Existing callers that previously relied on whole-repo side effects should run `g2 use discover <repo>`, `g2 pkg-desc-index generate <repo>`, and `g2 cache generate <repo>` explicitly after package installation.
+* `--verify-content=none` (default) trusts valid existing Manifest entries and `--manifest <path>` facts with zero remote verification requests, while still enforcing structural Manifest validation and static ebuild validation.
+* Portage evaluation is opt-in via `--use-portage`. On mid-apply write failures, `g2` stops immediately, exits non-zero, and reports completed/failed/pending mutations without automatic rollback (use `git status` / `git checkout` / `git clean` to recover).
 
 **Example Usage:**
 
@@ -428,7 +437,7 @@ generation boundaries. The following features remain scoped for future implement
 **Example:**
 
 Generate the ebuild cache for the current overlay:
-`g2 cache generate` parses and statically evaluates repository ebuilds into `md5-dict` entries. The process fails-closed for correctness: literal list multiline metadata is safely normalized to space-separated values. Unsupported multiline scalar metadata (e.g. multi-line `DESCRIPTION`) or dynamic ebuild execution (like unresolved shell or eclass function outputs) requires an active Portage (`portageq`) environment. In CI mode, missing Portage context is reported explicitly as an authorized skip rather than an error or false verification, leaving existing cache entries intact. Strict mode enforces hermetic availability and fails if the required evaluation context is missing.
+`g2 cache generate` parses and statically evaluates repository ebuilds into `md5-dict` entries. The process fails-closed for correctness: literal list multiline metadata is safely normalized to space-separated values. Unsupported multiline scalar metadata (e.g. multi-line `DESCRIPTION`) or dynamic ebuild execution (like unresolved shell or eclass function outputs) requires an active Portage (`portageq`) environment. In CI mode, unavailable authoritative evaluation leaves the entire package cache unchanged. Generation reports the unavailable evaluation and exits nonzero by default. Strict mode fails if required evaluation context is missing.
 
 ```bash
 g2 cache generate
@@ -442,6 +451,24 @@ Generate the ebuild cache for specific packages:
 ```bash
 g2 cache generate app-admin/sudoers-emerge app-test/app
 ```
+
+To preserve a single package cache when authoritative evaluation is unavailable without failing a CI job:
+
+```bash
+g2 cache generate --skip-on-unavailable-metadata app-admin/sudoers-emerge
+```
+
+Other failures remain errors. Preserving the cache does not certify that its entries are current or complete.
+
+For CI verification of an already-skipped entry, `g2 cache verify` can compare
+a known eclass checksum against a small embedded catalogue of native-tested
+upstream checksums when the missing master is not available locally. Reports identify
+the snapshot revision; a match is advisory, not verification of current
+metadata or a substitute for sources in strict mode or cache generation.
+Use `g2 cache snapshots` to list source revisions, checksums and the native
+Portage version used by release CI. Release builds fetch pinned source files
+for native evaluation and embed only checksums and provenance, not code.
+Ordinary source builds have no embedded snapshots.
 
 ### `pkg-desc-index`
 

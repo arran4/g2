@@ -1,6 +1,13 @@
 package g2
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
+
+// ErrCacheEvaluationUnavailable indicates that CI could not authoritatively evaluate a package.
+// No cache entries for that package have been written.
+var ErrCacheEvaluationUnavailable = errors.New("authoritative evaluation unavailable")
 
 type CacheMode string
 
@@ -47,6 +54,10 @@ type CachePolicy struct {
 	ExplicitRepos  map[string]string // map from repo name to path
 	ReposConfPath  string            // Path to repos.conf for resolving masters
 	PortageContext PortageContext    // Interface for portageq metadata resolution
+	// RequirePortageMetadata forces native evaluation even for literal ebuilds.
+	// Use only in an isolated package-metadata environment. Missing native
+	// context is an error even in CI mode.
+	RequirePortageMetadata bool
 }
 
 // NewCachePolicy creates a new CachePolicy with the specified mode.

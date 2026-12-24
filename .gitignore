@@ -20,3 +20,5 @@ doc/g2.1
 _site
 vars-1.0.tar.gz
 /.cache
+
+/snapshots/eclasses.json
