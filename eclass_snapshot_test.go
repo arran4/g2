@@ -20,7 +20,7 @@ func (f unreadableSnapshotFS) Open(name string) (fs.File, error) {
 
 func TestCompareUnavailableEclassHashes(t *testing.T) {
 	snapshots := sourceSnapshots(t)
-	cache := fstest.MapFS{"cache": {Data: []byte(fmt.Sprintf("_eclasses_=xdg-utils\t%s\tmpv-plugin\t00000000000000000000000000000000\tunknown\t1234\n", snapshots[0].MD5))}}
+	cache := fstest.MapFS{"cache": {Data: fmt.Appendf(nil, "_eclasses_=xdg-utils\t%s\tmpv-plugin\t00000000000000000000000000000000\tunknown\t1234\n", snapshots[0].MD5)}}
 	resolve := func(source fs.FS, masters ...string) *EclassResolver {
 		return &EclassResolver{repos: []MasterRepo{{Name: "primary", FS: source}}, missingMasters: masters}
 	}
