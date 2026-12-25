@@ -3,6 +3,7 @@ package ebuild
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/arran4/g2"
@@ -61,13 +62,7 @@ func (r *PythonSingleR1UseDepLintRule) LintWithQA(repoDir string, pkg *g2.Packag
 	for _, ver := range pkg.Versions {
 		if ver.Ebuild != nil && ver.Ebuild.Vars != nil {
 			inherited := ver.Ebuild.Vars["INHERITED"]
-			inheritsPythonSingleR1 := false
-			for _, eclass := range strings.Fields(inherited) {
-				if eclass == "python-single-r1" {
-					inheritsPythonSingleR1 = true
-					break
-				}
-			}
+			inheritsPythonSingleR1 := slices.Contains(strings.Fields(inherited), "python-single-r1")
 
 			if inheritsPythonSingleR1 && ver.Ebuild.RawText != "" {
 				// Strip $(python_gen_cond_dep ...) to check if PYTHON_USEDEP is used incorrectly outside

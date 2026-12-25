@@ -60,7 +60,7 @@ func (r *DynamicSlotsLintRule) LintWithQA(repoDir string, pkg *g2.PackageData, q
 		if ver.Ebuild != nil && ver.Ebuild.Vars != nil {
 			iuseStr := ver.Ebuild.Vars["IUSE"]
 			hasMultislot := false
-			for _, token := range strings.Fields(iuseStr) {
+			for token := range strings.FieldsSeq(iuseStr) {
 				if token == "multislot" || token == "+multislot" || token == "-multislot" {
 					hasMultislot = true
 					break

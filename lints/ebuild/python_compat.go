@@ -88,7 +88,7 @@ func (r *PythonCompatLintRule) LintWithQA(repoDir string, pkg *g2.PackageData, q
 		if ver.Ebuild != nil && ver.Ebuild.Vars != nil {
 			inherited := ver.Ebuild.Vars["INHERITED"]
 			inheritsPython := false
-			for _, eclass := range strings.Fields(inherited) {
+			for eclass := range strings.FieldsSeq(inherited) {
 				if strings.HasPrefix(eclass, "python-") {
 					inheritsPython = true
 					break
@@ -109,7 +109,7 @@ func (r *PythonCompatLintRule) LintWithQA(repoDir string, pkg *g2.PackageData, q
 				}
 
 				if hasPythonCompat && severity0502 != "" {
-					for _, compat := range strings.Fields(pythonCompat) {
+					for compat := range strings.FieldsSeq(pythonCompat) {
 						if strings.HasPrefix(compat, "python2_") || strings.HasPrefix(compat, "pypy2") {
 							res := lints.LintResult{
 								RuleMetadata: rulePythonCompatPG0502,

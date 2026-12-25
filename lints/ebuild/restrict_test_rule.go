@@ -2,6 +2,7 @@ package ebuild
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/arran4/g2"
@@ -65,10 +66,8 @@ func hasRestrictTestForUnsetTest(restrictStr string) bool {
 			if len(conditions) == 0 {
 				return true // Unconditional restrict
 			}
-			for _, c := range conditions {
-				if c == "!test?" {
-					return true
-				}
+			if slices.Contains(conditions, "!test?") {
+				return true
 			}
 		}
 	}
@@ -105,7 +104,7 @@ func (r *RestrictTestLintRule) LintWithQA(repoDir string, pkg *g2.PackageData, q
 
 			// Check if test is actually in IUSE (accounting for +test or -test)
 			hasTestIUSE := false
-			for _, token := range strings.Fields(iuseStr) {
+			for token := range strings.FieldsSeq(iuseStr) {
 				if token == "test" || token == "+test" || token == "-test" {
 					hasTestIUSE = true
 					break

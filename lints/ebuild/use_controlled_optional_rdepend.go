@@ -115,10 +115,10 @@ func (r *UseControlledOptionalRdependRule) LintWithQA(repoDir string, pkg *g2.Pa
 
 func (r *UseControlledOptionalRdependRule) extractUseFlags(depStr string) map[string]bool {
 	flags := make(map[string]bool)
-	tokens := strings.Fields(depStr)
-	for _, token := range tokens {
-		if strings.HasSuffix(token, "?") {
-			flag := strings.TrimSuffix(token, "?")
+	tokens := strings.FieldsSeq(depStr)
+	for token := range tokens {
+		if before, ok := strings.CutSuffix(token, "?"); ok {
+			flag := before
 			// Remove any leading negation
 			flag = strings.TrimPrefix(flag, "!")
 			flags[flag] = true

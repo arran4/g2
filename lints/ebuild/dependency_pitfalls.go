@@ -2,6 +2,7 @@ package ebuild
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/arran4/g2"
@@ -104,13 +105,7 @@ func (r *DependencyPitfallsLintRule) walkDependencies(depStr string, cb func(ato
 			pendingAnyOf = false
 		} else {
 			// This is a package atom
-			inAnyOf := false
-			for _, state := range stateStack {
-				if state == "||" {
-					inAnyOf = true
-					break
-				}
-			}
+			inAnyOf := slices.Contains(stateStack, "||")
 			cb(token, inAnyOf)
 			pendingAnyOf = false
 		}
