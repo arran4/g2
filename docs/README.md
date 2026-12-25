@@ -13,7 +13,7 @@ python3 docs/check-site.py "$out"
 python3 -m http.server --bind 127.0.0.1 --directory "$work" 8080
 ```
 
-Open `http://127.0.0.1:8080/g2/` and stop the local server with Ctrl-C. The automated link checker expects the real GitHub Pages `/g2/` URL prefix. The demo is built from the existing sample overlay, not the user's machine.
+Open `http://127.0.0.1:8080/g2/` and stop the local server with Ctrl-C. The automated link checker expects the real GitHub Pages `/g2/` URL prefix. The demo is built from the existing sample overlay, not the user's machine. The link checker validates documentation and the declared demo entry points only; broader generator navigation defects are tracked in [#682](https://github.com/arran4/g2/issues/682) and [#595](https://github.com/arran4/g2/issues/595).
 
 Pull requests build and upload a review preview. To publish after merging, repository Settings → Pages → Build and deployment → Source must be **GitHub Actions**. The main-branch workflow deploys via the official Pages actions; no personal access token or branch-publishing script is needed. The repository owner must set the source once if it has not been enabled.
 

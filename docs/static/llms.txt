@@ -11,7 +11,9 @@
 - [Inspect Portage configuration](https://arran4.github.io/g2/portage-config/)
 - [Use G2 with AI agents](https://arran4.github.io/g2/agents/)
 - [Command reference](https://arran4.github.io/g2/reference/)
-- [Actual generated overlay sample](https://arran4.github.io/g2/demo/)
+- [Generated overlay sample homepage](https://arran4.github.io/g2/demo/)
+- [Sample search page](https://arran4.github.io/g2/demo/search/)
+- [Known deeper sample navigation limitations](https://github.com/arran4/g2/issues/682)
 
 ## Source Markdown
 - [Canonical man-page source](https://raw.githubusercontent.com/arran4/g2/main/doc/g2.1.md)

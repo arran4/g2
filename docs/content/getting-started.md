@@ -70,7 +70,7 @@ python3 -m http.server --bind 127.0.0.1 --directory sample-site 8080
 
 Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) in your browser. Stop the server with Ctrl-C.
 
-The generated pages list repositories, packages and categories, provide package search, and expose available metadata. [Explore the published sample output](../demo/). The example intentionally uses a small fixture rather than a real person's system configuration. It is not intended to be a production overlay, and missing optional external category metadata may be reported during site generation.
+The generated pages list repositories, packages and categories, provide package search, and expose available metadata. [View the generated sample homepage](../demo/) or [its search page](../demo/search/). Some deeper generated links are known to be missing ([#682](https://github.com/arran4/g2/issues/682)); these entry points are checked in CI. The example intentionally uses a small fixture rather than a real person's system configuration. It is not intended to be a production overlay, and missing optional external category metadata may be reported during site generation.
 
 ## Next steps
 

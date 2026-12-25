@@ -31,7 +31,11 @@ class Page(HTMLParser):
 
 pages = [p for p in root.rglob("*.html") if "demo" not in p.relative_to(root).parts]
 errors = []
-for path in pages:
+demo_entrypoints = [root / "demo/index.html", root / "demo/search/index.html"]
+# Verify the actual documented demo entry points. The generator's other routes
+# have independent known bugs (G2 #682 / broader #595); never report this as
+# an all-generated-site navigation audit.
+for path in pages + demo_entrypoints:
     rel = path.relative_to(root).as_posix()
     url = prefix + (rel.removesuffix("index.html") if rel.endswith("index.html") else rel)
     for link in Page(path).links:
@@ -58,4 +62,4 @@ for command in ("ebuild", "manifest", "lint", "cache", "world", "skill", "versio
 
 if errors:
     raise SystemExit("\n".join(errors))
-print(f"Verified {len(pages)} documentation pages, navigation, local links and rendered reference.")
+print(f"Verified {len(pages)} documentation pages, local links and rendered reference; also checked the two documented demo entry points. Full generator navigation is tracked separately in #682/#595.")
