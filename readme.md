@@ -170,9 +170,37 @@ g2 ebuild <subcommand>
 * `next-revision [--inspect <new_ebuild_file>] <ebuildDir> <version>`: Generate the next revision name and optionally inspect contents for changes (preserving Bash heredocs and quoted strings).
 * `upsert --dir <ebuildDir> --package <pkgName> [--version <version>] [--ignore-comments] [--overwrite] [--overwrite-if-invalid] [new_version|bump_type] [filename|-]`: Safely create, reuse, bump, repair, or overwrite an ebuild revision.
 * `deduplicate [--dry-run] [--format text|json] [--mode ci|strict] [--master-repo name=path,...] [--repos-conf path] [--use-portage] [targets...]`: Safely deduplicate superseded ebuilds, obsolete Manifest entries, and stale cache entries, deferring packages with uncertain retained sources without deleting files.
-* `install [--repo <dir>] [--atom <cat/pkg>] [--category <cat>] [--manifest <path>] [--metadata <path>] [--verify-content none|new|all] [--overwrite] [--overwrite-if-invalid] [--cache-mode ci|strict|none] [--resolve-eclasses] [--master-repo name=path,...] [--repos-conf path] [--no-repo-discovery] [--use-portage] [--dry-run] [--format text|json] <ebuild_file | - <ebuild_filename>>`: Transactionally validate, select a safe revision, reconcile package `Manifest`, update optional package `metadata.xml`, and update package-scoped `md5-cache`.
+* `install [--from <source>] [--to <destination>] [--repo <dir>] [--file <source[=AUX-path]>] [--include-live] [--mode apply] [--atom <cat/pkg>] [--category <cat>] [--manifest <path>] [--metadata <path>] [--verify-content none|new|all] [--overwrite] [--overwrite-if-invalid] [--cache-mode ci|strict|none] [--resolve-eclasses] [--master-repo name=path,...] [--repos-conf path] [--no-repo-discovery] [--use-portage] [--dry-run] [--format text|json] <ebuild_file | - <ebuild_filename>>`: Transactionally validate, select a safe revision, reconcile package `Manifest`, update optional package `metadata.xml`, and update package-scoped `md5-cache`.
 
-#### `ebuild install` Compatibility & Migration
+#### `ebuild install` sources, destinations and compatibility
+
+Choose a source file, stdin, or a local overlay. A destination may be a
+directory or configured repository (default: current directory; legacy `--repo`
+also works). Use `file:./foo-1.ebuild`, `dir:./overlay`, or
+`repo:repo-name` to disambiguate a name that matches both a directory and a
+configured repository. The `--repos-conf` flag selects a Portage repository
+configuration; otherwise the local configuration is consulted unless
+`--no-repo-discovery` is set.
+
+```bash
+g2 ebuild install --from ./example-1.2.ebuild --to repo:local-overlay --atom app-misc/example --file example.conf
+g2 ebuild install --from dir:./other-overlay --to dir:./local-overlay '=app-misc/example-1.2'
+g2 ebuild install --from repo:gentoo --to ./local-overlay --dry-run app-misc/example
+```
+
+For a source ebuild explicitly located in a directory (including `./`), its
+parent is searched for regular sibling `Manifest` and `metadata.xml` files.
+Explicit `--manifest` and `--metadata` take precedence; a missing implicit
+sidecar is fine. Stdin and a bare filename do not discover siblings.
+`--file path[=relative/path]` adds a regular file under the destination package's
+`files/` directory, defaulting to its basename; it can be repeated.
+A repository source requires one positional package atom and selects the highest
+matching version, excluding live PV=9999 unless explicitly requested with an
+exact atom or `--include-live`. Its package-local `files/` tree is transferred
+with relative paths preserved; conflicting AUX files fail before mutation.
+Version constraints, not slots, USE requirements or repo qualifiers, are accepted.
+All flag arguments precede the positional ebuild filename or atom.
+Local apply is the default and only mode at present; no Git operations are performed.
 
 * `g2 ebuild install` is now **package-scoped by default**: it validates the candidate ebuild, `--manifest`, and `--metadata` in memory before touching destination files, propagates Manifest/validation errors strictly, and no longer runs repository-wide `use discover`, `pkg_desc_index`, or whole-repo `cache generate` implicitly.
 * Existing callers that previously relied on whole-repo side effects should run `g2 use discover <repo>`, `g2 pkg-desc-index generate <repo>`, and `g2 cache generate <repo>` explicitly after package installation.
@@ -239,7 +267,7 @@ g2 overlay ebuild <subcommand>
 
 * `move [--date YYYY-MM-DD] <from> <to>`: Record a package move in profiles/updates.
 * `slotmove [--date YYYY-MM-DD] <package> <from> <to>`: Record a slot move in profiles/updates.
-* `install [-category <string>] <ebuild.ebuild> [overlay_path] [-- <files...>]`: Install an ebuild into the overlay, optionally providing a specific category or additional files for the `files/` directory. Automatically triggers manifest, cache, use desc, and pkg_desc_index generation.
+* `install [-category <string>] <ebuild.ebuild> [overlay_path] [-- <files...>]`: Legacy spelling for the transactional `g2 ebuild install` command (with optional category and AUX files). No implicit repository-wide regeneration.
 
 **Example:**
 

@@ -85,6 +85,32 @@ type Checksums struct {
 	Hashes map[string]string
 }
 
+// newManifestHasher constructs a checksum hash for a Gentoo Manifest algorithm.
+func newManifestHasher(algorithm string) (hash.Hash, error) {
+	switch algorithm {
+	case HashBlake2b:
+		return blake2b.New512(nil)
+	case HashBlake2s:
+		return blake2s.New256(nil)
+	case HashMd5:
+		return md5.New(), nil
+	case HashRmd160:
+		return ripemd160.New(), nil //nolint:staticcheck
+	case HashSha1:
+		return sha1.New(), nil
+	case HashSha256:
+		return sha256.New(), nil
+	case HashSha3_256:
+		return sha3.New256(), nil //nolint:govet
+	case HashSha3_512:
+		return sha3.New512(), nil //nolint:govet
+	case HashSha512:
+		return sha512.New(), nil
+	default:
+		return nil, fmt.Errorf("unsupported Manifest hash %s", algorithm)
+	}
+}
+
 func DownloadAndChecksum(url string, hashes []string) (*Checksums, error) {
 	resp, err := http.Get(url)
 	if err != nil {
@@ -104,51 +130,16 @@ func DownloadAndChecksum(url string, hashes []string) (*Checksums, error) {
 	writers := []io.Writer{&DownloadProgress{Resp: resp}}
 	hashers := make(map[string]hash.Hash)
 
-	for _, h := range hashes {
-		switch h {
-		case HashBlake2b:
-			blake2bHash, err := blake2b.New512(nil)
-			if err != nil {
-				return nil, fmt.Errorf("bad blake2b initialization: %w", err)
-			}
-			writers = append(writers, blake2bHash)
-			hashers[HashBlake2b] = blake2bHash
-		case HashBlake2s:
-			blake2sHash, err := blake2s.New256(nil)
-			if err != nil {
-				return nil, fmt.Errorf("bad blake2s initialization: %w", err)
-			}
-			writers = append(writers, blake2sHash)
-			hashers[HashBlake2s] = blake2sHash
-		case HashMd5:
-			h := md5.New()
-			writers = append(writers, h)
-			hashers[HashMd5] = h
-		case HashRmd160:
-			h := ripemd160.New() //nolint:staticcheck
-			writers = append(writers, h)
-			hashers[HashRmd160] = h
-		case HashSha1:
-			h := sha1.New()
-			writers = append(writers, h)
-			hashers[HashSha1] = h
-		case HashSha256:
-			h := sha256.New()
-			writers = append(writers, h)
-			hashers[HashSha256] = h
-		case HashSha3_256:
-			h := sha3.New256() //nolint:govet
-			writers = append(writers, h)
-			hashers[HashSha3_256] = h
-		case HashSha3_512:
-			h := sha3.New512() //nolint:govet
-			writers = append(writers, h)
-			hashers[HashSha3_512] = h
-		case HashSha512:
-			h := sha512.New()
-			writers = append(writers, h)
-			hashers[HashSha512] = h
+	for _, algorithm := range hashes {
+		if ExpectedHashHexLength(algorithm) == 0 {
+			continue
 		}
+		h, err := newManifestHasher(algorithm)
+		if err != nil {
+			return nil, err
+		}
+		writers = append(writers, h)
+		hashers[algorithm] = h
 	}
 
 	multiWriter := io.MultiWriter(writers...)

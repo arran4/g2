@@ -53,14 +53,16 @@ type InstallLintFunc func(repoDir, category, pkgName, pvr string, ebuild *Ebuild
 
 // InstallEbuildOptions configures transactional, package-scoped ebuild installation.
 type InstallEbuildOptions struct {
-	RepoDir                 string
-	BaseFS                  fs.FS
-	Category                string
-	PackageName             string
-	Atom                    string
-	CandidateFilename       string
-	CandidateSourcePath     string
-	CandidateContent        []byte
+	RepoDir             string
+	BaseFS              fs.FS
+	Category            string
+	PackageName         string
+	Atom                string
+	CandidateFilename   string
+	CandidateSourcePath string
+	CandidateContent    []byte
+	// AuxFiles maps paths relative to the package files/ directory to file contents.
+	AuxFiles                map[string][]byte
 	SuppliedManifestPath    string
 	SuppliedManifestContent []byte
 	SuppliedMetadataPath    string
@@ -375,6 +377,7 @@ type stagedPortageContext struct {
 	ebuildName    string
 	ebuildBytes   []byte
 	manifestBytes []byte
+	auxFiles      map[string][]byte
 	mainRepo      string
 	policy        *CachePolicy
 }
@@ -422,6 +425,16 @@ func (s *stagedPortageContext) QueryMetadata(repo, category, pkg, pvr string, ke
 	if len(s.manifestBytes) > 0 {
 		if err := os.WriteFile(filepath.Join(pkgStage, "Manifest"), s.manifestBytes, 0644); err != nil {
 			return nil, fmt.Errorf("writing staged Manifest for portage: %w", err)
+		}
+	}
+
+	for rel, data := range s.auxFiles {
+		filename := filepath.Join(pkgStage, "files", filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(filename), 0755); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(filename, data, 0644); err != nil {
+			return nil, err
 		}
 	}
 
@@ -679,6 +692,20 @@ func InstallEbuild(opts InstallEbuildOptions) (*InstallEbuildResult, error) {
 		}
 	}
 
+	// Validate every package directory component under an existing repository root.
+	// A package-scoped plan must not follow links to other packages or outside the repo.
+	if opts.BaseFS == nil {
+		for _, relative := range []string{category, path.Join(category, pkgName)} {
+			info, err := os.Lstat(filepath.Join(repoDir, filepath.FromSlash(relative)))
+			if err == nil && !info.IsDir() {
+				return fail(fmt.Errorf("package path %s is not a regular directory", relative))
+			}
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return fail(err)
+			}
+		}
+	}
+
 	// Read repository layout.conf if present.
 	var lc *LayoutConf
 	if f, err := baseFS.Open("metadata/layout.conf"); err == nil {
@@ -854,6 +881,45 @@ func InstallEbuild(opts InstallEbuildOptions) (*InstallEbuildResult, error) {
 		stagedFS.setOverride(metadataRelPath, opts.SuppliedMetadataContent)
 	}
 
+	// Stage auxiliary files alongside the candidate. Do not replace different
+	// existing content: retained recipes may still reference the old file.
+	var auxMutations []PlannedMutation
+	auxNames := make([]string, 0, len(opts.AuxFiles))
+	for rel := range opts.AuxFiles {
+		auxNames = append(auxNames, rel)
+	}
+	sort.Strings(auxNames)
+	for _, rel := range auxNames {
+		if !isSafeManifestFilename("AUX", rel) || strings.ContainsAny(rel, " \t\r\n") || strings.Contains(rel, ":") {
+			return fail(fmt.Errorf("invalid AUX filename %q", rel))
+		}
+		relPath := path.Join(pkgRelDir, "files", rel)
+		// Validate the real relative path, including parents, before any destination reads.
+		if opts.BaseFS == nil {
+			for current := filepath.Join(repoDir, filepath.FromSlash(relPath)); current != filepath.Join(repoDir, filepath.FromSlash(pkgRelDir)); current = filepath.Dir(current) {
+				info, err := os.Lstat(current)
+				if err != nil && !errors.Is(err, fs.ErrNotExist) {
+					return fail(err)
+				}
+				if err == nil && (info.Mode()&os.ModeSymlink != 0 || (current == filepath.Join(repoDir, filepath.FromSlash(relPath)) && !info.Mode().IsRegular()) || (current != filepath.Join(repoDir, filepath.FromSlash(relPath)) && !info.IsDir())) {
+					return fail(fmt.Errorf("invalid AUX destination path %s", current))
+				}
+			}
+		}
+		data := opts.AuxFiles[rel]
+		old, err := fs.ReadFile(baseFS, relPath)
+		if err == nil {
+			if !bytes.Equal(old, data) {
+				return fail(fmt.Errorf("AUX file %s differs from an existing file; choose a new filename", rel))
+			}
+		} else if errors.Is(err, fs.ErrNotExist) {
+			auxMutations = append(auxMutations, PlannedMutation{Op: MutationWrite, Path: filepath.Join(repoDir, filepath.FromSlash(relPath)), RelPath: relPath, Kind: "aux", Content: data, Mode: 0644, ExpectedMissing: true})
+		} else {
+			return fail(fmt.Errorf("reading AUX file %s: %w", relPath, err))
+		}
+		stagedFS.setOverride(relPath, data)
+	}
+
 	// Determine retained distfiles from all OTHER ebuilds in the package directory.
 	skipForRetained := ""
 	if revDecision.Action == RevisionActionRepair || revDecision.Action == RevisionActionOverwrite || revDecision.Action == RevisionActionUnchanged {
@@ -890,6 +956,21 @@ func InstallEbuild(opts InstallEbuildOptions) (*InstallEbuildResult, error) {
 	result.ManifestResult = manifestRes
 	if recErr != nil {
 		return fail(fmt.Errorf("manifest reconciliation: %w", recErr))
+	}
+
+	// Keep explicit thick Manifest policy and already tracked local entries coherent.
+	// Thin Manifests continue to contain only DIST facts supplied by the source.
+	installedBytes := opts.CandidateContent
+	if revDecision.Action == RevisionActionUnchanged {
+		installedBytes, err = fs.ReadFile(baseFS, targetEbuildRelPath)
+		if err != nil {
+			return fail(err)
+		}
+	}
+	if err := reconcileInstallLocalManifest(manifestRes, existingManifest, lc, effectiveHashes,
+		revDecision.TargetFilename, installedBytes, opts.SuppliedMetadataContent,
+		suppliedMetadata != nil, opts.AuxFiles); err != nil {
+		return fail(err)
 	}
 
 	// Determine exact target Manifest content.
@@ -964,6 +1045,7 @@ func InstallEbuild(opts InstallEbuildOptions) (*InstallEbuildResult, error) {
 						ebuildName:    revDecision.TargetFilename,
 						ebuildBytes:   opts.CandidateContent,
 						manifestBytes: stagedManifest,
+						auxFiles:      opts.AuxFiles,
 						mainRepo:      mainRepo,
 						policy:        policy,
 					}
@@ -1053,6 +1135,7 @@ func InstallEbuild(opts InstallEbuildOptions) (*InstallEbuildResult, error) {
 		plan = append(plan, mut)
 	}
 
+	plan = append(plan, auxMutations...)
 	if manifestNeedsWrite {
 		mut := PlannedMutation{
 			Op:      MutationWrite,
