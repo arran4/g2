@@ -1,0 +1,532 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/arran4/g2"
+	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/config"
+	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/object"
+)
+
+type installGitStatus struct{ staged, worktree bool }
+
+type installGitBackend interface {
+	Head() (ref, sha string, err error)
+	Status() (map[string]installGitStatus, error)
+	Stage(paths []string) error
+	Commit(message string, paths []string) (sha string, err error)
+	ChangedPaths(before, after string) ([]string, error)
+	CommittedFile(sha, path string) ([]byte, error)
+	RemoteBase(remote, branch string) (ref, sha string, err error)
+	Push(remote, ref, before, after string) error
+}
+
+type installGitOptions struct {
+	mode, backend, remote, base, expectedBase, message string
+	dryRun                                             bool
+}
+
+type installGitResult struct {
+	Mode           string `json:"mode"`
+	Commit         string `json:"commit,omitempty"`
+	DestinationRef string `json:"destination_ref,omitempty"`
+	State          string `json:"state"`
+}
+
+type installGitTransaction struct {
+	opts                        installGitOptions
+	git                         installGitBackend
+	root                        string
+	headRef, headSHA, targetRef string
+	scope                       string
+	plan                        []g2.PlannedMutation
+	result                      installGitResult
+}
+
+func openInstallGitTransaction(root string, opts installGitOptions) (*installGitTransaction, error) {
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	if info, err := os.Stat(filepath.Join(root, ".git")); err != nil || !(info.IsDir() || info.Mode().IsRegular()) {
+		return nil, fmt.Errorf("Git installation destination must be an existing checkout root")
+	}
+	// Refuse to continue an ongoing merge, cherry-pick or rebase.
+	// For linked worktrees the native backend handles gitdir indirection.
+	var backend installGitBackend
+	switch opts.backend {
+	case "", "go-git":
+		if info, err := os.Stat(filepath.Join(root, ".git")); err != nil || !info.IsDir() {
+			return nil, fmt.Errorf("go-git backend requires a standard checkout directory; use explicit native Git for commit")
+		}
+		repo, err := git.PlainOpen(root)
+		if err != nil {
+			return nil, err
+		}
+		w, err := repo.Worktree()
+		if err != nil {
+			return nil, err
+		}
+		cfg, err := repo.ConfigScoped(config.GlobalScope)
+		if err != nil {
+			return nil, err
+		}
+		if commitSigningConfigured(cfg) {
+			return nil, fmt.Errorf("commit signing configured; explicitly select --git-backend git")
+		}
+		if err := (&git.CommitOptions{}).Validate(repo); err != nil {
+			return nil, fmt.Errorf("Git commit identity unavailable: %w", err)
+		}
+		backend = &goInstallGit{repo: repo, worktree: w}
+		// Git metadata should be a regular directory for this backend.
+		for _, state := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"} {
+			if _, err := os.Lstat(filepath.Join(root, ".git", state)); err == nil {
+				return nil, fmt.Errorf("checkout has an in-progress Git operation (%s)", state)
+			} else if !os.IsNotExist(err) {
+				return nil, err
+			}
+		}
+	case "git":
+		if opts.mode == "push" {
+			return nil, fmt.Errorf("push requires the go-git backend for exact remote-base protection")
+		}
+		native := &nativeInstallGit{root: root}
+		for _, state := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"} {
+			value, err := native.run("rev-parse", "--git-path", state)
+			if err != nil {
+				return nil, err
+			}
+			filename := strings.TrimSpace(string(value))
+			if !filepath.IsAbs(filename) {
+				filename = filepath.Join(root, filename)
+			}
+			if _, err := os.Lstat(filename); err == nil {
+				return nil, fmt.Errorf("checkout has an in-progress Git operation (%s)", state)
+			} else if !os.IsNotExist(err) {
+				return nil, err
+			}
+		}
+		if _, err := native.run("var", "GIT_AUTHOR_IDENT"); err != nil {
+			return nil, err
+		}
+		if _, err := native.run("var", "GIT_COMMITTER_IDENT"); err != nil {
+			return nil, err
+		}
+		backend = native
+	default:
+		return nil, fmt.Errorf("invalid Git backend %q (want go-git or git)", opts.backend)
+	}
+	tx := &installGitTransaction{opts: opts, git: backend, root: root, result: installGitResult{Mode: opts.mode, State: "pending"}}
+	ref, sha, err := backend.Head()
+	if err != nil {
+		return nil, err
+	}
+	if !strings.HasPrefix(ref, "refs/heads/") {
+		return nil, fmt.Errorf("Git installation requires an attached local branch")
+	}
+	if opts.expectedBase != "" && opts.expectedBase != sha {
+		return nil, fmt.Errorf("destination HEAD does not equal expected base %s", opts.expectedBase)
+	}
+	tx.headRef, tx.headSHA = ref, sha
+	if opts.mode == "push" {
+		ref, base, err := backend.RemoteBase(opts.remote, opts.base)
+		if err != nil {
+			return nil, err
+		}
+		if base != sha {
+			return nil, fmt.Errorf("local HEAD is not the current remote destination base; update the checkout before installation")
+		}
+		tx.targetRef = ref
+		tx.result.DestinationRef = ref
+	}
+	// Check the index immediately, and again once package ownership is known.
+	if err := tx.validateStatus(nil, false); err != nil {
+		return nil, err
+	}
+	return tx, nil
+}
+
+func (t *installGitTransaction) checkHead() error {
+	ref, sha, err := t.git.Head()
+	if err != nil {
+		return err
+	}
+	if ref != t.headRef || sha != t.headSHA {
+		return fmt.Errorf("destination branch or HEAD changed during installation")
+	}
+	return nil
+}
+
+func commitSigningConfigured(cfg *config.Config) bool {
+	section := cfg.Raw.Section("commit")
+	if !section.HasOption("gpgsign") {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(section.Option("gpgsign"))) {
+	case "false", "no", "off", "0":
+		return false
+	default:
+		return true
+	}
+}
+
+func (t *installGitTransaction) ownsPath(name string) bool {
+	if strings.HasPrefix(name, t.scope+"/") {
+		return true
+	}
+	for _, prefix := range []string{"metadata/md5-cache/", "metadata/cache/"} {
+		if rel, ok := strings.CutPrefix(name, prefix); ok {
+			vars := g2.ParseEbuildVariables(filepath.Base(rel) + ".ebuild")
+			return vars != nil && filepath.ToSlash(filepath.Dir(rel))+"/"+vars["PN"] == t.scope
+		}
+	}
+	return false
+}
+
+func (t *installGitTransaction) validateStatus(expected map[string]bool, afterStage bool) error {
+	status, err := t.git.Status()
+	if err != nil {
+		return err
+	}
+	for name, s := range status {
+		if s.staged && (!afterStage || !expected[name]) {
+			return fmt.Errorf("Git index contains an unrelated staged change at %s", name)
+		}
+		if s.worktree && t.scope != "" && t.ownsPath(name) &&
+			!expected[name] {
+			return fmt.Errorf("destination package has an unrelated working-tree change at %s", name)
+		}
+	}
+	if afterStage {
+		for name := range expected {
+			if !status[name].staged || status[name].worktree {
+				return fmt.Errorf("expected exact staged change for %s", name)
+			}
+		}
+	}
+	return nil
+}
+
+func (t *installGitTransaction) BeforeApply(category, pkg string, plan []g2.PlannedMutation) error {
+	t.scope = category + "/" + pkg
+	if err := t.checkHead(); err != nil {
+		return err
+	}
+	if err := t.validateStatus(nil, false); err != nil {
+		return err
+	}
+	// Only paths from the actual installer, never an arbitrary prepared checkout.
+	for _, m := range plan {
+		if m.Op != g2.MutationWrite || m.RelPath == "" || !t.ownsPath(m.RelPath) {
+			return fmt.Errorf("installation mutation is outside package scope: %s", m.RelPath)
+		}
+	}
+	t.plan = plan
+	return nil
+}
+
+func (t *installGitTransaction) finish(result *g2.InstallEbuildResult) error {
+	if t.opts.dryRun {
+		t.result.State = "dry-run"
+		return nil
+	}
+	if len(t.plan) == 0 {
+		t.result.State = "unchanged"
+		return nil
+	}
+	if result == nil || result.ApplyReport == nil || len(result.ApplyReport.Completed) != len(t.plan) {
+		return fmt.Errorf("installation did not complete; refusing Git operation")
+	}
+	if err := t.checkHead(); err != nil {
+		return err
+	}
+	expected := make(map[string]bool, len(t.plan))
+	paths := make([]string, 0, len(t.plan))
+	for _, m := range t.plan {
+		contents, err := os.ReadFile(filepath.Join(t.root, filepath.FromSlash(m.RelPath)))
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(contents, m.Content) {
+			return fmt.Errorf("installed %s changed before staging", m.RelPath)
+		}
+		expected[m.RelPath] = true
+		paths = append(paths, m.RelPath)
+	}
+	sort.Strings(paths)
+	if err := t.validateStatus(expected, false); err != nil {
+		return err
+	}
+	if err := t.git.Stage(paths); err != nil {
+		return fmt.Errorf("staging install (inspect index before retrying): %w", err)
+	}
+	if err := t.checkHead(); err != nil {
+		return err
+	}
+	if err := t.validateStatus(expected, true); err != nil {
+		return err
+	}
+	msg := t.opts.message
+	if msg == "" {
+		msg = fmt.Sprintf("Install %s/%s-%s", result.Category, result.Package, result.TargetVersion)
+	}
+	sha, err := t.git.Commit(msg, paths)
+	if err != nil {
+		return fmt.Errorf("committing install (inspect index before retrying): %w", err)
+	}
+	t.result.Commit = sha
+	t.result.State = "committed"
+	// Confirm exactly the installer-owned list reached the commit before any push.
+	changed, err := t.git.ChangedPaths(t.headSHA, sha)
+	if err != nil {
+		return err
+	}
+	sort.Strings(changed)
+	if strings.Join(changed, "\x00") != strings.Join(paths, "\x00") {
+		return fmt.Errorf("commit %s contains unexpected paths; refusing push", sha)
+	}
+	for _, m := range t.plan {
+		data, err := t.git.CommittedFile(sha, m.RelPath)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(data, m.Content) {
+			return fmt.Errorf("commit %s has unexpected contents at %s; refusing push", sha, m.RelPath)
+		}
+	}
+	if t.opts.mode == "push" {
+		if err := t.git.Push(t.opts.remote, t.targetRef, t.headSHA, sha); err != nil {
+			return fmt.Errorf("push rejected; local commit %s preserved: %w", sha, err)
+		}
+		t.result.State = "pushed"
+	}
+	return nil
+}
+
+type goInstallGit struct {
+	repo      *git.Repository
+	worktree  *git.Worktree
+	remote    *git.Remote
+	remoteURL string
+}
+
+func (g *goInstallGit) Head() (string, string, error) {
+	h, err := g.repo.Head()
+	if err != nil {
+		return "", "", err
+	}
+	return h.Name().String(), h.Hash().String(), nil
+}
+func (g *goInstallGit) Status() (map[string]installGitStatus, error) {
+	status, err := g.worktree.StatusWithOptions(git.StatusOptions{Strategy: git.Preload})
+	if err != nil {
+		return nil, err
+	}
+	result := map[string]installGitStatus{}
+	for path, s := range status {
+		result[path] = installGitStatus{staged: s.Staging != git.Unmodified && s.Staging != git.Untracked, worktree: s.Worktree != git.Unmodified}
+	}
+	return result, nil
+}
+func (g *goInstallGit) Stage(paths []string) error {
+	for _, p := range paths {
+		if _, err := g.worktree.Add(p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func (g *goInstallGit) Commit(message string, _ []string) (string, error) {
+	cfg, err := g.repo.ConfigScoped(config.GlobalScope)
+	if err != nil {
+		return "", err
+	}
+	if commitSigningConfigured(cfg) {
+		return "", fmt.Errorf("commit signing configured; explicitly select --git-backend git")
+	}
+	result, err := g.worktree.Commit(message, &git.CommitOptions{})
+	return result.String(), err
+}
+func (g *goInstallGit) ChangedPaths(before, after string) ([]string, error) {
+	a, err := g.repo.CommitObject(plumbing.NewHash(before))
+	if err != nil {
+		return nil, err
+	}
+	b, err := g.repo.CommitObject(plumbing.NewHash(after))
+	if err != nil {
+		return nil, err
+	}
+	if len(b.ParentHashes) != 1 || b.ParentHashes[0] != a.Hash {
+		return nil, fmt.Errorf("unexpected install commit parent")
+	}
+	at, err := a.Tree()
+	if err != nil {
+		return nil, err
+	}
+	bt, err := b.Tree()
+	if err != nil {
+		return nil, err
+	}
+	diff, err := object.DiffTree(at, bt)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, c := range diff {
+		if c.To.Name != "" {
+			out = append(out, c.To.Name)
+		} else {
+			out = append(out, c.From.Name)
+		}
+	}
+	return out, nil
+}
+func (g *goInstallGit) RemoteBase(remote, branch string) (string, string, error) {
+	r, err := g.repo.Remote(remote)
+	if err != nil {
+		return "", "", err
+	}
+	if len(r.Config().URLs) != 1 || r.Config().Mirror {
+		return "", "", fmt.Errorf("guarded push requires a single configured remote URL")
+	}
+	refs, err := r.List(&git.ListOptions{Timeout: 30})
+	if err != nil {
+		return "", "", err
+	}
+	ref := branch
+	if ref == "" {
+		for _, r := range refs {
+			if r.Name() == plumbing.HEAD && r.Type() == plumbing.SymbolicReference {
+				ref = r.Target().String()
+				break
+			}
+		}
+	}
+	if ref == "" {
+		return "", "", fmt.Errorf("remote default branch unavailable; specify --to-base")
+	}
+	if !strings.HasPrefix(ref, "refs/heads/") {
+		ref = "refs/heads/" + ref
+	}
+	if err := plumbing.ReferenceName(ref).Validate(); err != nil {
+		return "", "", err
+	}
+	for _, candidate := range refs {
+		if candidate.Name().String() == ref {
+			g.remote, g.remoteURL = r, r.Config().URLs[0]
+			return ref, candidate.Hash().String(), nil
+		}
+	}
+	return "", "", fmt.Errorf("remote destination branch %s does not exist", ref)
+}
+func (g *goInstallGit) Push(remote, ref, before, after string) error {
+	current, err := g.repo.Remote(remote)
+	if err != nil {
+		return err
+	}
+	if g.remote == nil || len(current.Config().URLs) != 1 || current.Config().URLs[0] != g.remoteURL || current.Config().Mirror {
+		return fmt.Errorf("remote configuration changed since installation preflight")
+	}
+	return g.remote.Push(&git.PushOptions{RemoteName: remote, RefSpecs: []config.RefSpec{config.RefSpec(after + ":" + ref)}, RequireRemoteRefs: []config.RefSpec{config.RefSpec(before + ":" + ref)}})
+}
+
+func (g *goInstallGit) CommittedFile(sha, path string) ([]byte, error) {
+	commit, err := g.repo.CommitObject(plumbing.NewHash(sha))
+	if err != nil {
+		return nil, err
+	}
+	tree, err := commit.Tree()
+	if err != nil {
+		return nil, err
+	}
+	file, err := tree.File(path)
+	if err != nil {
+		return nil, err
+	}
+	data, err := file.Contents()
+	return []byte(data), err
+}
+
+type nativeInstallGit struct{ root string }
+
+func (g *nativeInstallGit) run(args ...string) ([]byte, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = g.root
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_LITERAL_PATHSPECS=1")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("git %s failed: %w (%s)", args[0], err, strings.TrimSpace(stderr.String()))
+	}
+	return out, nil
+}
+func (g *nativeInstallGit) Head() (string, string, error) {
+	ref, err := g.run("symbolic-ref", "HEAD")
+	if err != nil {
+		return "", "", err
+	}
+	sha, err := g.run("rev-parse", "HEAD")
+	return strings.TrimSpace(string(ref)), strings.TrimSpace(string(sha)), err
+}
+func (g *nativeInstallGit) Status() (map[string]installGitStatus, error) {
+	out, err := g.run("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames")
+	if err != nil {
+		return nil, err
+	}
+	result := map[string]installGitStatus{}
+	for entry := range strings.SplitSeq(string(out), "\x00") {
+		if entry == "" {
+			continue
+		}
+		if len(entry) < 4 {
+			return nil, fmt.Errorf("invalid git status output")
+		}
+		result[entry[3:]] = installGitStatus{staged: entry[0] != ' ' && entry[0] != '?', worktree: entry[1] != ' '}
+	}
+	return result, nil
+}
+func (g *nativeInstallGit) Stage(paths []string) error {
+	_, err := g.run(append([]string{"add", "--"}, paths...)...)
+	return err
+}
+func (g *nativeInstallGit) Commit(message string, paths []string) (string, error) {
+	// --only ensures the commit remains scoped even if another caller stages unrelated paths.
+	_, err := g.run(append([]string{"commit", "--only", "-m", message, "--"}, paths...)...)
+	if err != nil {
+		return "", err
+	}
+	_, sha, err := g.Head()
+	return sha, err
+}
+func (g *nativeInstallGit) ChangedPaths(before, after string) ([]string, error) {
+	parent, err := g.run("rev-list", "--parents", "-n", "1", after)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(string(parent)) != after+" "+before {
+		return nil, fmt.Errorf("unexpected install commit parent")
+	}
+	out, err := g.run("diff", "--name-only", "-z", "--no-renames", before, after, "--")
+	if err != nil {
+		return nil, err
+	}
+	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), nil
+}
+func (g *nativeInstallGit) CommittedFile(sha, path string) ([]byte, error) {
+	return g.run("show", sha+":"+path)
+}
+func (g *nativeInstallGit) RemoteBase(_, _ string) (string, string, error) {
+	return "", "", fmt.Errorf("native Git backend does not support guarded push yet")
+}
+func (g *nativeInstallGit) Push(_, _, _, _ string) error {
+	return fmt.Errorf("native Git backend does not support guarded push yet")
+}
