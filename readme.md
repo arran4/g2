@@ -1,42 +1,77 @@
 # g2
 
-A comprehensive, multifaceted command-line toolkit for Gentoo Linux overlays and package management.
+G2 is a command-line toolkit for preparing and maintaining Gentoo software repositories (overlays). Use it to inspect ebuilds without sourcing them, reconcile Manifests, check package metadata, compute revisions, generate repository caches and make a searchable overlay website.
 
-## Project overview
+## When to use G2
 
-`g2` is a powerful suite of tools built to assist developers and maintainers in working with Gentoo packages, overlays, and metadata efficiently.
-Designed initially for personal use, it has evolved into a robust project capable of generating static HTML sites representing repository dashboards, indexing packages for rapid client-side search, managing Manifests and checksums automatically, and applying linting checks to ensure code quality within the ebuild ecosystem.
+G2 is for Gentoo overlay maintainers, package authors and CI jobs, including many jobs on non-Gentoo systems. It complements [Portage](https://wiki.gentoo.org/wiki/Portage) and [pkgcheck](https://github.com/pkgcore/pkgcheck). Portage is still the authority for actually building and installing packages; static analysis cannot prove that a package builds on every profile.
 
-It streamlines workflows by automating repetitive repository administration tasks—like dependency resolution, `pkg_desc_index` generation, and USE flag documentation parsing.
-
-## Useful links
-
-* [User documentation / getting started](https://arran4.github.io/g2/)
-* [Command reference](doc/g2.1.md)
-* [G2 agent skill](skills/g2/SKILL.md)
-* Repository: https://github.com/arran4/g2
-* Go package docs: https://pkg.go.dev/github.com/arran4/g2
+| Goal | Start with |
+|---|---|
+| Inspect an ebuild | `g2 ebuild explain`, `g2 ebuild query` |
+| Check an overlay | `g2 lint repo .`, `g2 manifest verify .` |
+| Plan a scoped ebuild installation | `g2 ebuild install --dry-run` |
+| Generate a searchable overlay website | `g2 overlay site generate` |
 
 ## Installation
 
-Building from source requires Go 1.26 or later. Published release binaries do not require a Go installation.
+- Gentoo users who already enabled Arran's overlay can check availability and install `sudo emerge -av app-admin/g2-bin`.
+- Download the archive or supported native package for your architecture from [G2 releases](https://github.com/arran4/g2/releases). Verify the release checksums and place the executable in your PATH. Release binaries do not require Go.
+- To build from source, use Go 1.26 or later:
 
-```bash
+```sh
 go install github.com/arran4/g2/cmd/g2@latest
+g2 help
 ```
+
+Most command groups provide `--help`. Prefer flags before positional arguments unless the command supports them elsewhere.
 
 ## Quick start
 
-Generate a local static site for your overlay:
-```bash
-g2 overlay site generate -out my_site_dir .
-g2 site serve -port 8080 .
+Try the small public test overlay without root privileges, without registering it in Portage and without changing your system:
+
+```sh
+git clone --depth 1 https://github.com/arran4/g2.git
+cd g2
+g2 ebuild query test-repo/app-test/masked-pkg/masked-pkg-1.0.ebuild --key DESCRIPTION
+g2 versions bump 1.2.3 patch
+g2 ebuild next-revision test-repo/app-test/masked-pkg 1.0
 ```
 
-Verify ebuild Manifests:
-```bash
+Actual expected output, one line per G2 command:
+
+```text
+A test package
+1.2.4
+1.0-r1
+```
+
+These commands inspect the ebuild or calculate a version/revision; they do not install or modify a package.
+
+Generate a local example site:
+
+```sh
+g2 overlay site generate --out "$PWD/sample-site" test-repo
+python3 -m http.server --bind 127.0.0.1 --directory sample-site 8080
+```
+
+Open <http://127.0.0.1:8080/> to view the generated repository and search. Stop the server with Ctrl-C. The small fixture is not intended as a production overlay; some deeper generated links have known limitations ([#682](https://github.com/arran4/g2/issues/682)).
+
+From the root of your own overlay, start with read-only checks:
+
+```sh
+g2 lint repo .
 g2 manifest verify .
 ```
+
+Inspect failures and missing data rather than suppressing them. Cache and eclass analysis may need configured masters and explicit Portage evaluation; static CI results are not a native installation test.
+
+## Further documentation
+
+- [User documentation and tutorials](https://arran4.github.io/g2/) (also [Markdown source](docs/content/))
+- [Command reference / man page](doc/g2.1.md)
+- [G2 agent skill](skills/g2/SKILL.md)
+- [Go package documentation](https://pkg.go.dev/github.com/arran4/g2)
 
 ## Modules & Commands
 
