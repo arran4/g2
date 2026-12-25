@@ -2,6 +2,7 @@ package ebuild
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/arran4/g2"
@@ -57,11 +58,8 @@ func (l *GLEP81UserGroupLintRule) LintWithQA(repoDir string, pkgData *g2.Package
 		hasUserEclass := false
 		if inheritedStr, ok := version.Ebuild.Vars["INHERITED"]; ok {
 			inherited := strings.Fields(inheritedStr)
-			for _, eclass := range inherited {
-				if eclass == "user" {
-					hasUserEclass = true
-					break
-				}
+			if slices.Contains(inherited, "user") {
+				hasUserEclass = true
 			}
 		}
 

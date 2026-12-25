@@ -106,8 +106,8 @@ func (r *EclassDeprecatedLintRule) LintRepo(repoDir string, site *g2.SiteData) [
 			if eclass == nil {
 				continue
 			}
-			lines := strings.Split(eclass.RawText, "\n")
-			for _, line := range lines {
+			lines := strings.SplitSeq(eclass.RawText, "\n")
+			for line := range lines {
 				if strings.HasPrefix(strings.TrimSpace(line), "# @DEPRECATED:") {
 					eclassName := strings.TrimSuffix(filepath.Base(eclass.Path), ".eclass")
 					deprecatedEclasses[eclassName] = true
@@ -168,8 +168,8 @@ func (r *EclassDeprecatedLintRule) LintRepo(repoDir string, site *g2.SiteData) [
 						continue
 					}
 
-					inheritedList := strings.Fields(inheritedStr)
-					for _, inherited := range inheritedList {
+					inheritedList := strings.FieldsSeq(inheritedStr)
+					for inherited := range inheritedList {
 						if deprecatedEclasses[inherited] {
 							res := lints.LintResult{
 								RuleMetadata: ruleEclassDeprecated,

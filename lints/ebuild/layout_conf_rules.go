@@ -94,7 +94,7 @@ func (r *LayoutConfLintRule) LintWithQA(repoDir string, pkg *g2.PackageData, qa 
 
 		if len(propertiesAllowed) > 0 {
 			props := ver.Ebuild.Vars["PROPERTIES"]
-			for _, prop := range strings.Fields(props) {
+			for prop := range strings.FieldsSeq(props) {
 				allowed := false
 				for _, a := range propertiesAllowed {
 					if prop == a || prop == "-"+a {
@@ -116,7 +116,7 @@ func (r *LayoutConfLintRule) LintWithQA(repoDir string, pkg *g2.PackageData, qa 
 
 		if len(restrictAllowed) > 0 {
 			restr := ver.Ebuild.Vars["RESTRICT"]
-			for _, r := range strings.Fields(restr) {
+			for r := range strings.FieldsSeq(restr) {
 				allowed := false
 				for _, a := range restrictAllowed {
 					if r == a || r == "-"+a {

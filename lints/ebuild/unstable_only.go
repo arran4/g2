@@ -62,7 +62,7 @@ func (r *UnstableOnlyLintRule) LintWithQA(repoDir string, pkg *g2.PackageData, q
 		keywordsStr := ver.Ebuild.Vars["KEYWORDS"]
 
 		if strings.TrimSpace(keywordsStr) != "" {
-			for _, kw := range strings.Fields(keywordsStr) {
+			for kw := range strings.FieldsSeq(keywordsStr) {
 				arch := strings.TrimLeft(kw, "~-")
 				if arch == "*" {
 					continue

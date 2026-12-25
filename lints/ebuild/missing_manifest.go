@@ -61,8 +61,8 @@ func (r *MissingManifestLintRule) lintWithFS(repoFS fs.FS, pkgDir string, pkg *g
 		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".ebuild") {
 			ebuildName := entry.Name()
 			version := strings.TrimSuffix(ebuildName, ".ebuild")
-			if strings.HasPrefix(version, pkg.Name+"-") {
-				version = strings.TrimPrefix(version, pkg.Name+"-")
+			if after, ok := strings.CutPrefix(version, pkg.Name+"-"); ok {
+				version = after
 			}
 
 			parsedEbuild, err := g2.ParseEbuild(pkgFS, ebuildName, g2.ParseFull)
