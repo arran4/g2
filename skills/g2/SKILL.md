@@ -1,29 +1,33 @@
-# g2 Agent Skill
+---
+name: g2
+description: Operate G2's Gentoo overlay CLI for ebuild inspection and maintenance, Manifest and cache verification, repository lint, Portage configuration, package search and static websites.
+---
 
-This skill provides operational guidance for AI coding agents to use the `g2` CLI successfully.
+# G2 overlay operations
 
-## Overview
-`g2` is a multi-faceted command-line toolkit for Gentoo Linux overlays.
-It generates static websites, checks repository lint rules, manages portage configuration, and manipulates packages and metadata.
+Use the smallest operation appropriate for the task. See [getting started and command reference](https://arran4.github.io/g2/) and the [canonical manual](https://github.com/arran4/g2/blob/main/doc/g2.1.md). Inspect the installed release's help when flags differ. In the G2 source checkout, use `go run ./cmd/g2 ...`.
 
-## Important CLI Context
+## Inspect and validate first
 
-- **Main entrypoint:** Top-level commands are handled via a switch statement inside `cmd/g2/main.go`. When interacting with the tool, ensure you specify a valid subcommand.
-- **TUI and Interactivity:** Some commands (like `g2 world`) launch an interactive Terminal User Interface (TUI). When running within a non-interactive shell (such as an automated agent session), avoid invoking TUI commands to prevent hanging processes.
-- **Development environment:** To run the site server locally on standard environments, you will need to point to a valid overlay path, e.g., `go run ./cmd/g2 site serve .`
-- **Output formatting:** A GitHub Actions output formatter is available for linting commands using `--format=github-actions`.
-- **Parsing optimizations:** `g2` contains significant optimizations such as fast path resolution for Bash strings during variable resolution to speed up ebuild variable expansion.
-- **Security notes:** Fetching network resources should carefully check schemes to prevent SSRF, and local modifications use robust write-and-rename semantics. The `SHA1` algorithm is explicitly deprecated.
+| Task | Command |
+|---|---|
+| Inspect an ebuild | `g2 ebuild explain FILE` or `g2 ebuild as-json FILE` |
+| Extract one field | `g2 ebuild query FILE --key DESCRIPTION` |
+| Determine next package revision | `g2 ebuild next-revision PACKAGE_DIR VERSION` |
+| Lint repository or one package | `g2 lint repo .` or `g2 lint package . app-misc/example` |
+| Find lint rule descriptions | `g2 lint list --format json` |
+| Check Manifest entries | `g2 manifest verify PACKAGE_DIR` |
+| Verify archive contents (downloads) | `g2 manifest verify --check content PACKAGE_DIR` |
+| Verify cache | `g2 cache verify --mode ci --discover-masters` |
+| Review active unmask entries | `g2 masks audit --format json` |
+| Inspect local repository configuration | `g2 conf overlay list` |
+| Generate a browsable overlay site | `g2 overlay site generate --out SITE_DIR .` |
 
-## Common Subcommands
-- `g2 site serve`: Start a local HTTP server for testing site generation templates.
-- `g2 overlay site generate`: Render the repository pages to a static directory.
-- `g2 lint`: Run QA policy and structural checks against the overlay.
-- `g2 cache generate`: Create `md5-dict` (actually `sha256-dict`) cache files to speed up Portge syncs.
-- `g2 package search`: Rapid package queries against the metadata index.
-- `g2 skill`: Manage AI agent skills (install, update, list, remove).
+## Safe mutation and CI
 
-## Best Practices for Agents
-1. When debugging the `g2` internals, check the `MainArgConfig` struct to trace argument passing.
-2. If modifying static site templates, note that the local dev server (`site_serve.go`) uses a `GenericPageContext`, which must be kept in sync with the generator context fields.
-3. Be aware that the `repos.conf` parser differs from `make.conf` (which relies on `mvdan.cc/sh/v3/syntax`).
+- Prefer explicit repository, category/package and file paths. Preserve unrelated packages and existing revisions. `g2 ebuild install --repo DIR --atom CATEGORY/PACKAGE --dry-run --format json FILE` plans a scoped update. Supply `--manifest` and `--metadata` when available. Inspect the plan before applying; partial write failures require reviewing exact paths/Git changes. This installs a recipe into a checkout, not a binary on the host; no automatic Git commit/push occurs. The older `g2 overlay ebuild install` has broader side effects.
+- Manifest verify is read-only unless `--fix`/ `--clean` is explicitly selected. Do not remove retained DIST facts when sources are unresolved.
+- G2 uses the Gentoo `md5-dict` metadata cache format under `metadata/md5-cache`. CI may defer checks if masters or authoritative Portage metadata are unavailable. Report deferrals separately; don't suppress genuine errors. Use explicit masters, strict mode and native isolated Gentoo tests when authoritative validation is needed. `--skip-on-unavailable-metadata` is restricted to scoped CI generation of one package.
+- G2's native static parser and lint are not a Portage resolver or a native build. Preserve sandboxing; don't evaluate arbitrary ebuilds on the host.
+- Commands that write include install/upsert/delete/deduplicate, Manifest fix/clean, metadata edits, USE discovery, cache generation/clean/reconcile, repository profile and configuration edits. Keep them within authorized scope. World TUI is interactive; use world list/query in scripting.
+- Use `--format json` or `--format github-actions` where supported. Verify changes with Git, current lints and relevant native tests before publication.

@@ -1,0 +1,7 @@
+{{ define "main" }}
+<article>
+  <h1>{{ .Title }}</h1>
+  {{ if not .Params.manual }}{{ .TableOfContents }}{{ end }}
+  {{ .Content }}
+</article>
+{{ end }}

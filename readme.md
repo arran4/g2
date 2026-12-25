@@ -11,6 +11,9 @@ It streamlines workflows by automating repetitive repository administration task
 
 ## Useful links
 
+* [User documentation / getting started](https://arran4.github.io/g2/)
+* [Command reference](doc/g2.1.md)
+* [G2 agent skill](skills/g2/SKILL.md)
 * Repository: https://github.com/arran4/g2
 * Go package docs: https://pkg.go.dev/github.com/arran4/g2
 
@@ -110,7 +113,7 @@ Cleans up unused entries from the `Manifest` file, safely skipping directories c
 **Usage:**
 
 ```bash
-g2 manifest clean [location]
+g2 manifest clean [--repo dir]
 ```
 
 ### `metadata`
@@ -120,7 +123,7 @@ Commands relating to modifying `metadata.xml` files.
 **Usage:**
 
 ```bash
-g2 metadata [flags] [location]
+g2 metadata [flags] [metadata.xml_file]
 ```
 
 **Flags:**
@@ -138,12 +141,12 @@ g2 metadata [flags] [location]
 
 Add a maintainer to `metadata.xml`:
 ```bash
-g2 metadata -maintainer-add "dev@example.com:Developer Name:person" .
+g2 metadata -maintainer-add "dev@example.com:Developer Name:person" metadata.xml
 ```
 
 Add a USE flag description:
 ```bash
-g2 metadata -use-add "custom-flag:Enables a custom feature" .
+g2 metadata -use-add "custom-flag:Enables a custom feature" metadata.xml
 ```
 
 ### `ebuild`
@@ -175,7 +178,7 @@ g2 ebuild <subcommand>
 #### `ebuild install` Compatibility & Migration
 
 * `g2 ebuild install` is now **package-scoped by default**: it validates the candidate ebuild, `--manifest`, and `--metadata` in memory before touching destination files, propagates Manifest/validation errors strictly, and no longer runs repository-wide `use discover`, `pkg_desc_index`, or whole-repo `cache generate` implicitly.
-* Existing callers that previously relied on whole-repo side effects should run `g2 use discover <repo>`, `g2 pkg-desc-index generate <repo>`, and `g2 cache generate <repo>` explicitly after package installation.
+* Existing callers that previously relied on whole-repo side effects should run `g2 use discover --repo <repo>`, `g2 pkg-desc-index generate --repo <repo>`, and `g2 cache generate --repo <repo>` explicitly after package installation.
 * `--verify-content=none` (default) trusts valid existing Manifest entries and `--manifest <path>` facts with zero remote verification requests, while still enforcing structural Manifest validation and static ebuild validation.
 * Portage evaluation is opt-in via `--use-portage`. On mid-apply write failures, `g2` stops immediately, exits non-zero, and reports completed/failed/pending mutations without automatic rollback (use `git status` / `git checkout` / `git clean` to recover).
 
@@ -329,21 +332,22 @@ g2 use <subcommand>
 
 **Subcommands:**
 
-* `discover [location]`: Discover USE flags from ebuilds and `metadata.xml` to regenerate `use.desc`, `use.local.desc`, and `metadata.xml`.
-* `desc-add <name> <description>`: Add a USE flag description to `use.desc`.
-* `desc-remove <name>`: Remove a USE flag description from `use.desc`.
-* `desc-edit <name> <description>`: Edit a USE flag description in `use.desc`.
+* `discover [--repo dir]`: Discover USE flags from ebuilds and `metadata.xml` to regenerate `use.desc`, `use.local.desc`, and `metadata.xml`.
+* `desc-add --flag name --desc description`: Add a USE flag description to `use.desc`.
+* `desc-remove --flag name`: Remove a USE flag description from `use.desc`.
+* `desc-edit --flag name --desc description`: Edit a USE flag description in `use.desc`.
 * `desc-list`: List all USE flag descriptions from `use.desc`.
-* `local-desc-add <pkg> <name> <description>`: Add a USE local flag description to `use.local.desc`.
-* `local-desc-remove <pkg> <name>`: Remove a USE local flag description from `use.local.desc`.
-* `local-desc-edit <pkg> <name> <description>`: Edit a USE local flag description in `use.local.desc`.
+* `local-desc-add --pkg atom --flag name --desc description`: Add a USE local flag description to `use.local.desc`.
+* `local-desc-remove --pkg atom --flag name`: Remove a USE local flag description from `use.local.desc`.
+* `local-desc-edit --pkg atom --flag name --desc description`: Edit a USE local flag description in `use.local.desc`.
 * `local-desc-list`: List all USE local flag descriptions from `use.local.desc`.
+* `expand-desc-add` / `expand-desc-edit` / `expand-desc-remove` / `expand-desc-list`: Manage USE_EXPAND description files. See [the manual](doc/g2.1.md#use) for required file, flag and description options.
 
 **Example Usage:**
 
 Discover and populate USE flags automatically:
 ```bash
-g2 use discover .
+g2 use discover --repo .
 ```
 
 List all local USE descriptions:
@@ -367,7 +371,7 @@ g2 cache <subcommand>
 * `generate [target-packages...]`: Generate complete supported cache entries. Optionally specify package atoms to only generate cache for them.
 * `set-method <method>`: Set the cache method in `layout.conf`.
 * `list-methods`: List available cache methods.
-* `clean [location]`: Clean up unused cache entries.
+* `clean [--repo dir]`: Clean up unused cache entries.
 * `reconcile`: Generate, conservatively clean, then verify cache entries.
 
 `generate`, `verify`, and `reconcile` accept `--mode=ci` (the default) or
@@ -483,7 +487,7 @@ Tools relating to generating and verifying `pkg_desc_index`.
 **Usage:**
 
 ```bash
-g2 pkg-desc-index <subcommand>
+g2 pkg-desc-index <subcommand> [--repo dir]
 ```
 
 **Subcommands:**
@@ -495,7 +499,7 @@ g2 pkg-desc-index <subcommand>
 
 Generate the package description index for the current overlay:
 ```bash
-g2 pkg-desc-index generate .
+g2 pkg-desc-index generate --repo .
 ```
 
 ### `package`

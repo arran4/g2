@@ -1,0 +1,24 @@
+---
+title: "Maintain Gentoo overlays with G2"
+description: "Get started with G2 and find reproducible ebuild maintenance, quality checks and overlay website examples."
+---
+
+G2 is a command-line toolkit for keeping Gentoo software repositories (overlays) useful and consistent. Inspect ebuilds, maintain Manifests and caches, check package metadata, and turn an overlay into a searchable website.
+
+## Why use it?
+
+If you maintain an overlay, a release might require selecting an ebuild revision, checking archive hashes, updating metadata, generating cache entries and testing your changes. G2 combines reusable operations for these tasks without requiring a full Gentoo installation for many static checks.
+
+| Your goal | Start with |
+|---|---|
+| Inspect a candidate ebuild without sourcing it | `g2 ebuild explain`, `g2 ebuild query` |
+| Check package metadata and referenced archives | `g2 lint package`, `g2 manifest verify` |
+| Make a scoped ebuild installation into a repository | `g2 ebuild install --dry-run` |
+| Build a searchable site describing an overlay | `g2 overlay site generate` |
+| Inspect locally configured repositories and masks | `g2 conf overlay list`, `g2 masks audit` |
+
+## How G2 fits into Gentoo
+
+Use G2 alongside, not instead of, [Portage](https://wiki.gentoo.org/wiki/Portage) and [pkgcheck](https://github.com/pkgcore/pkgcheck). G2 is particularly useful for repository preparation and repeatable repository-only CI. Portage remains the authority for building and installing packages on a configured Gentoo system; pkgcheck provides complementary QA checks. A successful static check does not guarantee an ebuild will build on all profiles.
+
+[Start with a hands-on example](getting-started/) or browse the command reference below. The [generated sample overlay](demo/) shows the kind of website G2 produces from an actual small test repository. It is distinct from this user documentation.
