@@ -1,0 +1,17 @@
+-- config.json --
+{
+  "license": "GPL-2.0-only",
+  "targets": {
+    "cask": {},
+    "arch": {},
+    "nix": {},
+    "scoop": {},
+    "winget": {},
+    "chocolatey": {},
+    "ebuild-binary": {
+      "category": "app-admin",
+      "arm-variant": "armv6",
+      "bindir": "/opt/bin"
+    }
+  }
+}
