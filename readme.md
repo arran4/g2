@@ -205,8 +205,7 @@ are cloned read-only into a private temporary checkout. `--from-ref` selects
 an exact commit SHA, branch or tag; use `refs/heads/name` or `refs/tags/name`
 when those names coincide. The default is the advertised remote HEAD.
 The selected commit is reported and the temporary checkout is removed.
-HTTPS URLs must not contain credentials. Private HTTPS authentication and
-remote destinations are not yet supported.
+HTTPS URLs must not contain credentials. Private HTTPS authentication is not yet supported.
 All flag arguments precede the positional ebuild filename or atom.
 Local apply is the default and has no destination Git effects. Explicit
 `--mode commit` commits only the successfully installed package files into an
@@ -221,6 +220,22 @@ reset or automatic rollback is performed. The default backend is built-in Go
 Git; `--git-backend git` expressly enables system Git for commit mode (e.g.
 signed commits). The guarded push implementation uses Go Git's expected-remote-ref
 check and normal fast-forward validation; native Git push is not yet enabled.
+
+A Git URL destination uses `--mode push`, not local apply or commit:
+
+```bash
+g2 ebuild install --from ./example-1.2.ebuild --to git:ssh://git@example.org/overlay.git --mode push --atom app-misc/example
+```
+
+The destination checkout is temporary; no existing local Git checkout is
+changed. The default branch is discovered, or use `--to-base`; an SSH agent
+or existing Go Git authentication is required for a private remote. Configure
+a Git commit identity before using this mode. After a rejected push, G2 can
+re-plan at most twice on a strictly advancing destination branch if the package
+and its cache did not change. An explicit `--to-expected-base` forbids retry.
+Overlapping changes or a rewritten history stop the operation. Dry run does
+not push. A failed remote-destination install discards only its own temporary
+checkout; local checkout push mode still retains its own commit.
 
 * `g2 ebuild install` is now **package-scoped by default**: it validates the candidate ebuild, `--manifest`, and `--metadata` in memory before touching destination files, propagates Manifest/validation errors strictly, and no longer runs repository-wide `use discover`, `pkg_desc_index`, or whole-repo `cache generate` implicitly.
 * Existing callers that previously relied on whole-repo side effects should run `g2 use discover <repo>`, `g2 pkg-desc-index generate <repo>`, and `g2 cache generate <repo>` explicitly after package installation.

@@ -102,9 +102,20 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 	if dest == "" {
 		dest = "."
 	}
-	targetRepo, err := loc.resolve(dest, false, legacy)
+	destinationURL, remoteDestination, err := installGitURL(dest)
 	if err != nil {
 		return err
+	}
+	var targetRepo installLocation
+	if remoteDestination {
+		if legacy || *modeFlag != "push" || *gitBackend != "go-git" || *toRemote != "origin" {
+			return fmt.Errorf("remote destination requires --to, --mode push, default go-git backend and origin")
+		}
+	} else {
+		targetRepo, err = loc.resolve(dest, false, legacy)
+		if err != nil {
+			return err
+		}
 	}
 
 	targets := fsFlags.Args()
@@ -174,7 +185,7 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 				if resolved, err := filepath.EvalSymlinks(dstRoot); err == nil {
 					dstRoot = resolved
 				}
-				if srcRoot == dstRoot {
+				if !remoteDestination && srcRoot == dstRoot {
 					return fmt.Errorf("source and destination repositories must differ")
 				}
 			}
@@ -219,24 +230,38 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 		LintFunc:                defaultInstallLintFunc(cacheMode),
 	}
 	var publication *installGitTransaction
-	if *modeFlag != "apply" {
-		publication, err = openInstallGitTransaction(targetRepo.Path, installGitOptions{
-			mode: *modeFlag, backend: *gitBackend, message: *gitMessage, remote: *toRemote, base: *toBase, expectedBase: *expectedBase, dryRun: *dryRunFlag,
-		})
+	gitOpts := installGitOptions{
+		mode: *modeFlag, backend: *gitBackend, message: *gitMessage, remote: *toRemote, base: *toBase, expectedBase: *expectedBase, dryRun: *dryRunFlag,
+	}
+	if *modeFlag != "apply" && !remoteDestination {
+		publication, err = openInstallGitTransaction(targetRepo.Path, gitOpts)
 		if err != nil {
 			return err
 		}
 		opts.BeforeApply = publication.BeforeApply
 	}
 
-	res, installErr := cfg.installEbuildWithFS(wfs, targets, os.Stdin, opts)
-
-	if publication != nil && installErr == nil {
-		installErr = publication.finish(res)
-		if installErr != nil {
-			res.Status = "error"
-			res.Error = installErr.Error()
+	var res *g2.InstallEbuildResult
+	var installErr error
+	var gitResult *installGitResult
+	if remoteDestination {
+		opts.CandidateFilename, opts.CandidateSourcePath, opts.CandidateContent, err = readInstallCandidate(wfs, targets, os.Stdin)
+		if err != nil {
+			return err
 		}
+		res, gitResult, installErr = installRemoteDestination(destinationURL, opts, gitOpts)
+	} else {
+		res, installErr = cfg.installEbuildWithFS(wfs, targets, os.Stdin, opts)
+		if publication != nil {
+			gitResult = &publication.result
+			if installErr == nil {
+				installErr = publication.finish(res)
+			}
+		}
+	}
+	if res != nil && installErr != nil {
+		res.Status = "error"
+		res.Error = installErr.Error()
 	}
 
 	if *formatFlag == "json" && res != nil {
@@ -246,9 +271,7 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 			Source *installSourceSnapshot `json:"source,omitempty"`
 		}
 		o := output{InstallEbuildResult: res, Source: sourceSnapshot}
-		if publication != nil {
-			o.Git = &publication.result
-		}
+		o.Git = gitResult
 		out, mErr := json.MarshalIndent(o, "", "  ")
 		if mErr != nil {
 			return fmt.Errorf("marshaling install result: %w", mErr)
@@ -265,8 +288,8 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 		if sourceSnapshot != nil {
 			fmt.Printf("  source commit: %s\n", sourceSnapshot.Commit)
 		}
-		if publication != nil {
-			fmt.Printf("  git: %s %s\n", publication.result.State, publication.result.Commit)
+		if gitResult != nil {
+			fmt.Printf("  git: %s %s\n", gitResult.State, gitResult.Commit)
 		}
 		for _, r := range res.DeferredReasons {
 			fmt.Printf("  deferred: %s\n", r)
