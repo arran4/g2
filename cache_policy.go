@@ -9,6 +9,9 @@ import (
 // No cache entries for that package have been written.
 var ErrCacheEvaluationUnavailable = errors.New("authoritative evaluation unavailable")
 
+// ErrMasterUnavailable denotes a master not found by optional local discovery.
+var ErrMasterUnavailable = errors.New("master repository unavailable")
+
 type CacheMode string
 
 const (
@@ -50,10 +53,13 @@ type CacheResult struct {
 
 // CachePolicy defines the execution policy for cache operations.
 type CachePolicy struct {
-	Mode           CacheMode
-	ExplicitRepos  map[string]string // map from repo name to path
-	ReposConfPath  string            // Path to repos.conf for resolving masters
-	PortageContext PortageContext    // Interface for portageq metadata resolution
+	Mode          CacheMode
+	ExplicitRepos map[string]string // map from repo name to path
+	ReposConfPath string            // Path to repos.conf for resolving masters
+	// DiscoverMaster is optional local discovery for otherwise unmapped masters.
+	// Return ErrMasterUnavailable only when the master is unavailable.
+	DiscoverMaster func(name string) (MasterRepo, error)
+	PortageContext PortageContext // Interface for portageq metadata resolution
 	// RequirePortageMetadata forces native evaluation even for literal ebuilds.
 	// Use only in an isolated package-metadata environment. Missing native
 	// context is an error even in CI mode.

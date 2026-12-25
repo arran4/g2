@@ -113,7 +113,8 @@ func BuildEclassResolver(cfs CacheFS, repoDir string, policy *CachePolicy) (*Ecl
 		for _, masterName := range masters {
 			if err := resolver.addMaster(masterName, policy); err != nil {
 				_, explicitlyConfigured := policy.ExplicitRepos[masterName]
-				if policy.Mode == CacheModeStrict || policy.ReposConfPath != "" || explicitlyConfigured {
+				if policy.Mode == CacheModeStrict || policy.ReposConfPath != "" || explicitlyConfigured ||
+					(policy.DiscoverMaster != nil && !errors.Is(err, ErrMasterUnavailable)) {
 					return nil, err
 				}
 				resolver.missingMasters = append(resolver.missingMasters, masterName)
@@ -130,6 +131,18 @@ func (r *EclassResolver) addMaster(masterName string, policy *CachePolicy) error
 			return fmt.Errorf("accessing explicitly configured master repository %q at %q: %w", masterName, location, err)
 		}
 		r.repos = append(r.repos, MasterRepo{Name: masterName, Path: location, FS: os.DirFS(location)})
+		return nil
+	}
+
+	if policy.ReposConfPath == "" && policy.DiscoverMaster != nil {
+		repo, err := policy.DiscoverMaster(masterName)
+		if err != nil {
+			return err
+		}
+		if repo.Name != masterName || repo.FS == nil {
+			return fmt.Errorf("discovery returned invalid master repository %q", masterName)
+		}
+		r.repos = append(r.repos, repo)
 		return nil
 	}
 
