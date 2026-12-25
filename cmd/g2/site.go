@@ -1815,14 +1815,18 @@ func renderPage(path string, tmpl *template.Template, name string, data any) err
 		renderBufPool.Put(bw)
 	}()
 
-	if err := tmpl.ExecuteTemplate(bw, "layout_header.html", data); err != nil {
-		return fmt.Errorf("executing layout_header template for %s: %w", path, err)
+	if name != "redirect.html" {
+		if err := tmpl.ExecuteTemplate(bw, "layout_header.html", data); err != nil {
+			return fmt.Errorf("executing layout_header template for %s: %w", path, err)
+		}
 	}
 	if err := tmpl.ExecuteTemplate(bw, name, data); err != nil {
 		return fmt.Errorf("executing template %s for %s: %w", name, path, err)
 	}
-	if err := tmpl.ExecuteTemplate(bw, "layout_footer.html", data); err != nil {
-		return fmt.Errorf("executing layout_footer template for %s: %w", path, err)
+	if name != "redirect.html" {
+		if err := tmpl.ExecuteTemplate(bw, "layout_footer.html", data); err != nil {
+			return fmt.Errorf("executing layout_footer template for %s: %w", path, err)
+		}
 	}
 	if err := bw.Flush(); err != nil {
 		return fmt.Errorf("flushing buffered writer for %s: %w", path, err)
