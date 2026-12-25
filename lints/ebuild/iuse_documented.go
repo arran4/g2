@@ -68,8 +68,8 @@ func (r *IUSELintRule) LintWithQA(repoDir string, pkg *g2.PackageData, qa *g2.QA
 		if ver.Ebuild != nil && ver.Ebuild.Vars != nil {
 			iuse := ver.Ebuild.Vars["IUSE"]
 			if iuse != "" {
-				flags := strings.Fields(iuse)
-				for _, flag := range flags {
+				flags := strings.FieldsSeq(iuse)
+				for flag := range flags {
 					flag = strings.TrimPrefix(flag, "+")
 					flag = strings.TrimPrefix(flag, "-")
 					if flag != "" {

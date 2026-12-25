@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -63,8 +64,8 @@ func (l *CategorySanityLintRule) Lint(repoDir string, pkg *g2.PackageData) []lin
 			supportedCategories = make(map[string]bool)
 			categoriesBytes, err := os.ReadFile(filepath.Join(repoDir, "profiles", "categories"))
 			if err == nil {
-				lines := strings.Split(string(categoriesBytes), "\n")
-				for _, line := range lines {
+				lines := strings.SplitSeq(string(categoriesBytes), "\n")
+				for line := range lines {
 					cat := strings.TrimSpace(line)
 					if cat != "" && !strings.HasPrefix(cat, "#") {
 						supportedCategories[cat] = true
@@ -78,11 +79,8 @@ func (l *CategorySanityLintRule) Lint(repoDir string, pkg *g2.PackageData) []lin
 
 	hasGentooMaster := false
 	if lc, err := g2.ParseLayoutConf(filepath.Join(repoDir, "metadata", "layout.conf")); err == nil && lc != nil {
-		for _, m := range lc.Masters() {
-			if m == "gentoo" {
-				hasGentooMaster = true
-				break
-			}
+		if slices.Contains(lc.Masters(), "gentoo") {
+			hasGentooMaster = true
 		}
 	}
 

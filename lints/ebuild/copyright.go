@@ -3,6 +3,7 @@ package ebuild
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/arran4/g2"
@@ -55,8 +56,8 @@ var (
 // It stops immediately at the first non-comment line (such as empty lines, EAPI declarations, or code).
 func getInitialCommentBlock(rawText string) []string {
 	var comments []string
-	lines := strings.Split(rawText, "\n")
-	for _, line := range lines {
+	lines := strings.SplitSeq(rawText, "\n")
+	for line := range lines {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "#") {
 			comments = append(comments, trimmed)
@@ -123,12 +124,7 @@ func hasGentooCopyrightHeader(rawText string) bool {
 	if len(comments) == 0 {
 		return false
 	}
-	for _, line := range comments {
-		if reGentooCopyright.MatchString(line) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(comments, reGentooCopyright.MatchString)
 }
 
 // CopyrightHeaderLintRule is a repository-neutral lint rule checking for generic copyright or licensing headers.

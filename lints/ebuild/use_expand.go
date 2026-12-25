@@ -61,11 +61,11 @@ func (r *UseExpandRule) Lint(repoDir string, pkgData *g2.PackageData) []lints.Li
 		for _, flag := range parsedFlags {
 			var matchedPrefix, matchedSuffix string
 			for prefix := range useExpandDescs {
-				if strings.HasPrefix(flag, prefix+"_") {
+				if after, ok := strings.CutPrefix(flag, prefix+"_"); ok {
 					// Find the longest matching prefix
 					if len(prefix) > len(matchedPrefix) {
 						matchedPrefix = prefix
-						matchedSuffix = strings.TrimPrefix(flag, prefix+"_")
+						matchedSuffix = after
 					}
 				}
 			}

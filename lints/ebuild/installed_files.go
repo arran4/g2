@@ -206,8 +206,7 @@ func (r *InstalledFilesLintRule) LintWithQA(repoDir string, pkg *g2.PackageData,
 			val := reflect.ValueOf(node)
 			if val.Kind() == reflect.Pointer && !val.IsNil() {
 				val = val.Elem()
-				for i := 0; i < val.NumField(); i++ {
-					field := val.Field(i)
+				for _, field := range val.Fields() {
 					if field.Kind() == reflect.Slice {
 						for j := 0; j < field.Len(); j++ {
 							if child, ok := field.Index(j).Interface().(syntax.Node); ok {

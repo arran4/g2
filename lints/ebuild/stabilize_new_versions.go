@@ -66,7 +66,7 @@ func (r *StabilizeNewVersionsLintRule) LintWithQA(repoDir string, pkg *g2.Packag
 
 		hasStar := false
 		if strings.TrimSpace(keywordsStr) != "" {
-			for _, kw := range strings.Fields(keywordsStr) {
+			for kw := range strings.FieldsSeq(keywordsStr) {
 				arch := strings.TrimLeft(kw, "~-")
 				if arch == "*" {
 					hasStar = true

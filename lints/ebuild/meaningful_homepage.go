@@ -57,8 +57,8 @@ func (r *MeaningfulHomepageLintRule) LintWithQA(repoDir string, pkg *g2.PackageD
 	for _, ver := range pkg.Versions {
 		if ver.Ebuild != nil && ver.Ebuild.Vars != nil {
 			homepage := strings.TrimSpace(ver.Ebuild.Vars["HOMEPAGE"])
-			fields := strings.Fields(homepage)
-			for _, hp := range fields {
+			fields := strings.FieldsSeq(homepage)
+			for hp := range fields {
 				if hp == "https://www.gentoo.org/" || hp == "http://www.gentoo.org/" || hp == "https://www.gentoo.org" || hp == "http://www.gentoo.org" {
 					res := lints.LintResult{
 						RuleMetadata: ruleMeaningfulHomepage,
