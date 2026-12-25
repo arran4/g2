@@ -87,7 +87,7 @@ func TestInstallFileSidecarsAndLegacy(t *testing.T) {
 	installFixtureFile(t, filepath.Join(src, "Manifest"), "")
 	other := filepath.Join(dst, "profile-sentinel")
 	installFixtureFile(t, other, "unchanged")
-	if err := cfg.MainArgConfig.cmdOverlayEbuildInstall([]string{"--category", "app-misc", ebuild, dst, "--", attachment}); err != nil {
+	if err := cfg.cmdOverlayEbuildInstall([]string{"--category", "app-misc", ebuild, dst, "--", attachment}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dst, "app-misc", "demo", "files", "demo.conf")); err != nil {
