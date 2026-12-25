@@ -22,8 +22,9 @@ on:
         type: string
         default: ''
       allow_prs:
+        description: 'Create a formatting fix PR (manual lint-fix only)'
         type: boolean
-        default: true
+        default: false
   schedule:
     - cron: '17 3 1 * *'
     - cron: '41 2 * * *'
@@ -332,6 +333,12 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - name: Check Go formatting and fix suggestions
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.mode == 'lint-fix' && inputs.allow_prs == true) }}
+        run: |
+          go fix ./...
+          go fmt ./...
+          git diff --exit-code
       - name: errortype
         uses: fillmore-labs/errortype-action@v1.0.0
         with:
@@ -460,7 +467,7 @@ jobs:
   autofix:
     name: Auto-format and open PR
     needs: [route, discover]
-    if: ${{ needs.route.outputs.run_autofix == 'true' && (github.event_name != 'workflow_dispatch' || inputs.allow_prs == true) }}
+    if: ${{ needs.route.outputs.run_autofix == 'true' && github.event_name == 'workflow_dispatch' && inputs.mode == 'lint-fix' && inputs.allow_prs == true }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -493,8 +500,8 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ needs.discover.outputs.has_go }}" == "true" ]]; then
-            go fix ./... || true
-            go fmt ./... || true
+            go fix ./...
+            go fmt ./...
           fi
           if [[ "${{ needs.discover.outputs.has_node }}" == "true" ]]; then
             npm ci || true
