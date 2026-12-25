@@ -29,8 +29,8 @@ func hasDirectoryComponent(value string) bool {
 func (l installLocations) resolve(value string, source, legacy bool) (installLocation, error) {
 	kind, name := "", value
 	for _, prefix := range []string{"file:", "dir:", "repo:", "git:"} {
-		if strings.HasPrefix(value, prefix) {
-			kind, name = strings.TrimSuffix(prefix, ":"), strings.TrimPrefix(value, prefix)
+		if after, ok := strings.CutPrefix(value, prefix); ok {
+			kind, name = strings.TrimSuffix(prefix, ":"), after
 			break
 		}
 	}
