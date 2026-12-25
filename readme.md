@@ -372,13 +372,19 @@ g2 cache <subcommand>
 
 `generate`, `verify`, and `reconcile` accept `--mode=ci` (the default) or
 `--mode=strict`, `--repo=PATH`, `--master-repo=name=PATH[,name=PATH]`, and
-`--repos-conf=PATH`. CI mode uses only the repository and master repositories
+`--repos-conf=PATH`, and `--discover-masters`. Without discovery, CI mode uses only the repository and master repositories
 supplied through those options. A required eclass that could only be in an
 unavailable declared master is reported as a skipped check by verification;
 ordinary repository read, parse, and eclass-read failures are errors. Supply
 all declared masters to make CI verification complete. Strict mode resolves
 declared masters through the supplied `repos.conf` (or the system Portage
 configuration) and fails if required context cannot be established.
+
+For CI checkouts, use `g2 cache generate --discover-masters --skip-on-unavailable-metadata category/package`.
+Discovery resolves declared masters from explicit options, G2_MASTER_REPOS,
+PORTAGE_REPOS_CONF, system Portage configuration and local repository roots.
+It checks repository identities, never downloads repositories, and never changes
+profiles or layout.conf. See the manual for the precise search order.
 
 Cache entries contain supported parsed metadata, the ebuild MD5, and the
 transitive `_eclasses_` closure resolved through the repository stack. A

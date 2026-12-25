@@ -90,12 +90,13 @@ func (cfg *MainArgConfig) cmdCacheVerify(args []string) error {
 	modeStr := fsFlags.String("mode", "ci", "Execution mode: ci or strict")
 	masters := fsFlags.String("master-repo", "", "Comma-separated master repository mappings: name=path")
 	reposConf := fsFlags.String("repos-conf", "", "Path to Portage repos.conf used to resolve masters")
+	discoverMasters := fsFlags.Bool("discover-masters", false, "Discover declared masters using environment, Portage configuration and local repository roots")
 	if err := fsFlags.Parse(args); err != nil {
 		return err
 	}
 
 	cfs := g2.NewOsCacheFS(*repoDir)
-	policy, err := cachePolicy(*modeStr, *masters, *reposConf)
+	policy, err := cachePolicyForRepo(*modeStr, *masters, *reposConf, *repoDir, *discoverMasters, os.Getenv)
 	if err != nil {
 		return err
 	}
@@ -271,13 +272,14 @@ func (cfg *MainArgConfig) cmdCacheGenerate(args []string) error {
 	modeStr := fsFlags.String("mode", "ci", "Execution mode: ci or strict")
 	masters := fsFlags.String("master-repo", "", "Comma-separated master repository mappings: name=path")
 	reposConf := fsFlags.String("repos-conf", "", "Path to Portage repos.conf used to resolve masters")
+	discoverMasters := fsFlags.Bool("discover-masters", false, "Discover declared masters using environment, Portage configuration and local repository roots")
 	skipOnUnavailable := fsFlags.Bool("skip-on-unavailable-metadata", false, "Preserve a single qualified package cache when authoritative metadata evaluation requires unavailable eclasses or Portage in CI mode")
 	if err := fsFlags.Parse(args); err != nil {
 		return err
 	}
 
 	cfs := g2.NewOsCacheFS(*repoDir)
-	policy, err := cachePolicy(*modeStr, *masters, *reposConf)
+	policy, err := cachePolicyForRepo(*modeStr, *masters, *reposConf, *repoDir, *discoverMasters, os.Getenv)
 	if err != nil {
 		return err
 	}
@@ -493,12 +495,13 @@ func (cfg *MainArgConfig) cmdCacheReconcile(args []string) error {
 	modeStr := fsFlags.String("mode", "ci", "Execution mode: ci or strict")
 	masters := fsFlags.String("master-repo", "", "Comma-separated master repository mappings: name=path")
 	reposConf := fsFlags.String("repos-conf", "", "Path to Portage repos.conf used to resolve masters")
+	discoverMasters := fsFlags.Bool("discover-masters", false, "Discover declared masters using environment, Portage configuration and local repository roots")
 	if err := fsFlags.Parse(args); err != nil {
 		return err
 	}
 
 	cfs := g2.NewOsCacheFS(*repoDir)
-	policy, err := cachePolicy(*modeStr, *masters, *reposConf)
+	policy, err := cachePolicyForRepo(*modeStr, *masters, *reposConf, *repoDir, *discoverMasters, os.Getenv)
 	if err != nil {
 		return err
 	}

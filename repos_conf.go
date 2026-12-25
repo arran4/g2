@@ -1,6 +1,7 @@
 package g2
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -49,15 +50,17 @@ func ParseReposConf(path string) (*ReposConf, error) {
 			}
 			fPath := filepath.Join(path, entry.Name())
 			f, err := ParseReposConfFile(fPath)
-			if err == nil {
-				rc.Files = append(rc.Files, f)
+			if err != nil {
+				return nil, fmt.Errorf("reading repos.conf file %s: %w", fPath, err)
 			}
+			rc.Files = append(rc.Files, f)
 		}
 	} else {
 		f, err := ParseReposConfFile(path)
-		if err == nil {
-			rc.Files = append(rc.Files, f)
+		if err != nil {
+			return nil, fmt.Errorf("reading repos.conf file %s: %w", path, err)
 		}
+		rc.Files = append(rc.Files, f)
 	}
 	return rc, nil
 }
@@ -356,6 +359,9 @@ func ListConfiguredRepos(location string) ([]*RepoInfo, error) {
 }
 
 // ResolveRepo finds a single configured repository by section name or Portage repository identity.
+// ErrRepoNotFound distinguishes an absent or disabled repository from configuration errors.
+var ErrRepoNotFound = errors.New("repository not configured or enabled")
+
 func ResolveRepo(repoName string, reposConfPath string) (*RepoInfo, error) {
 	repos, err := ListConfiguredRepos(reposConfPath)
 	if err != nil {
@@ -370,7 +376,7 @@ func ResolveRepo(repoName string, reposConfPath string) (*RepoInfo, error) {
 	}
 
 	if len(matches) == 0 {
-		return nil, fmt.Errorf("repository %q not found or not enabled in %s", repoName, reposConfPath)
+		return nil, fmt.Errorf("repository %q not found or not enabled in %s: %w", repoName, reposConfPath, ErrRepoNotFound)
 	}
 
 	if len(matches) > 1 {
