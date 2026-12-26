@@ -130,3 +130,47 @@ func TestInstallLocationAmbiguous(t *testing.T) {
 		t.Fatalf("explicit directory: %+v %v", result, err)
 	}
 }
+
+func TestInstallPackageDirectorySource(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	pkg := filepath.Join(src, "app-misc", "demo")
+	for _, version := range []string{"1.0", "2.0-r1", "9999"} {
+		installFixtureFile(t, filepath.Join(pkg, "demo-"+version+".ebuild"), transferEbuild)
+	}
+	installFixtureFile(t, filepath.Join(pkg, "Manifest"), "")
+	installFixtureFile(t, filepath.Join(pkg, "metadata.xml"), "<pkgmetadata><maintainer type=\"person\"><email>example@example.org</email></maintainer></pkgmetadata>")
+	installFixtureFile(t, filepath.Join(pkg, "files", "sub", "demo.conf"), "config")
+	cfg := &CmdEbuildArgConfig{MainArgConfig: &MainArgConfig{}}
+	args := []string{"--from", "dir:" + pkg, "--to", dst, "--cache-mode", "none"}
+	if err := cfg.cmdEbuildInstall(append([]string{"--dry-run"}, args...)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "app-misc")); !os.IsNotExist(err) {
+		t.Fatalf("dry run changed destination: %v", err)
+	}
+	if err := cfg.cmdEbuildInstall(append(args, "app-misc/wrong")); err == nil {
+		t.Fatal("mismatching positional package atom accepted")
+	}
+	if err := cfg.cmdEbuildInstall(args); err != nil {
+		t.Fatal(err)
+	}
+	installed := filepath.Join(dst, "app-misc", "demo")
+	for _, rel := range []string{"demo-2.0-r1.ebuild", "metadata.xml", "files/sub/demo.conf"} {
+		if _, err := os.Stat(filepath.Join(installed, filepath.FromSlash(rel))); err != nil {
+			t.Errorf("missing %s: %v", rel, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(installed, "demo-9999.ebuild")); !os.IsNotExist(err) {
+		t.Errorf("live unexpectedly installed: %v", err)
+	}
+	t.Chdir(pkg)
+	if err := cfg.cmdEbuildInstall([]string{"--from", ".", "--to", dst, "--cache-mode", "none", "=app-misc/demo-1.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(installed, "demo-1.0.ebuild")); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.cmdEbuildInstall([]string{"--from", pkg, "--to", src, "--cache-mode", "none"}); err == nil {
+		t.Fatal("same repository destination accepted")
+	}
+}

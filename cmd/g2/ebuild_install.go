@@ -19,9 +19,9 @@ import (
 func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 	fsFlags := flag.NewFlagSet("install", flag.ExitOnError)
 	repoFlag := fsFlags.String("repo", "", "Legacy target directory (alias for --to)")
-	fromFlag := fsFlags.String("from", "", "Source ebuild file, repository or - (stdin)")
+	fromFlag := fsFlags.String("from", "", "Source ebuild file, package directory, local repository (name or directory), Git repository URL or - (stdin); file:, dir:, repo:, git: selectors")
 	fromRef := fsFlags.String("from-ref", "", "Remote source branch, tag or exact commit (default remote HEAD)")
-	toFlag := fsFlags.String("to", "", "Target local repository (name or directory)")
+	toFlag := fsFlags.String("to", "", "Target local repository name or directory (repo: or dir: selector)")
 	modeFlag := fsFlags.String("mode", "apply", "Installation mode (apply, commit, or push)")
 	gitBackend := fsFlags.String("git-backend", "go-git", "Git backend for commit/push (go-git, or explicitly opt in to git for commit)")
 	gitMessage := fsFlags.String("message", "", "Commit message")
@@ -151,16 +151,16 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 				}
 				targets = []string{source.Path}
 			} else {
-				if len(targets) != 1 || *atomFlag != "" {
-					return fmt.Errorf("repository source requires exactly one positional package atom")
+				if *atomFlag != "" {
+					return fmt.Errorf("--atom is only supported for file or stdin sources; use a positional package atom for directory sources")
 				}
-				candidate, atom, err := selectLocalInstallCandidate(source.Path, targets[0], *liveFlag)
+				sourceRoot, candidate, atom, err := selectLocalDirectoryInstallCandidate(source, targets, *liveFlag)
 				if err != nil {
 					return err
 				}
 				sourceAtom, targets = atom, []string{candidate}
 				packageDir = filepath.Dir(candidate)
-				srcRoot, err := filepath.Abs(source.Path)
+				srcRoot, err := filepath.Abs(sourceRoot)
 				if err != nil {
 					return err
 				}

@@ -2,6 +2,7 @@ package lints_test
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/arran4/g2"
@@ -167,6 +168,16 @@ func TestPerformLintingResultsWithRuleSet_SeverityOverrideAndDisabled(t *testing
 }
 
 func TestLegacyLintRulesRunUnchanged(t *testing.T) {
+	// A local category catalogue makes this test independent of whether
+	// the upstream Gentoo category list is available on the test runner.
+	repo := t.TempDir()
+	profiles := filepath.Join(repo, "profiles")
+	if err := os.MkdirAll(profiles, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(profiles, "categories"), []byte("app-misc\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	// A package with invalid category layout to trigger legacy CategorySanity check.
 	pkg := &g2.PackageData{
 		Category: "invalid-category",
@@ -181,7 +192,7 @@ func TestLegacyLintRulesRunUnchanged(t *testing.T) {
 		},
 	}
 
-	results, err := lints.PerformLintingResultsWithRuleSet("", pkg, "default")
+	results, err := lints.PerformLintingResultsWithRuleSet(repo, pkg, "default")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

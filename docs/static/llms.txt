@@ -1,0 +1,27 @@
+# G2 — Gentoo overlay toolkit
+
+> G2 helps maintain and inspect Gentoo overlay repositories, without replacing Portage or native package tests. Static checks can defer unavailable authoritative metadata. Start read-only and opt into writes explicitly.
+
+## Documentation
+- [Overview](https://arran4.github.io/g2/)
+- [Getting started](https://arran4.github.io/g2/getting-started/)
+- [Repositories, packages and versions](https://arran4.github.io/g2/repository-concepts/)
+- [Tutorial: package lifecycle](https://arran4.github.io/g2/package-lifecycle/)
+- [Maintain an overlay](https://arran4.github.io/g2/maintain-overlays/)
+- [Quality and CI](https://arran4.github.io/g2/quality-and-ci/)
+- [Extract upstream release data](https://arran4.github.io/g2/release-sources/)
+- [Search and publish overlay websites](https://arran4.github.io/g2/find-packages/)
+- [Inspect Portage configuration](https://arran4.github.io/g2/portage-config/)
+- [Use G2 with AI agents](https://arran4.github.io/g2/agents/)
+- [Troubleshooting and verification](https://arran4.github.io/g2/troubleshooting/)
+- [Command reference](https://arran4.github.io/g2/reference/)
+- [Go package and API reference (pkg.go.dev)](https://pkg.go.dev/github.com/arran4/g2)
+- [Generated overlay sample homepage](https://arran4.github.io/g2/demo/)
+- [Sample search page](https://arran4.github.io/g2/demo/search/)
+
+## Source Markdown
+- [Canonical man-page source](https://raw.githubusercontent.com/arran4/g2/main/doc/g2.1.md)
+- [Guide sources](https://github.com/arran4/g2/tree/main/docs/content)
+- [G2 operational skill](https://raw.githubusercontent.com/arran4/g2/main/skills/g2/SKILL.md)
+- [README](https://github.com/arran4/g2/blob/main/readme.md)
+- [Releases](https://github.com/arran4/g2/releases)
