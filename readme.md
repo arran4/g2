@@ -204,6 +204,7 @@ g2 ebuild <subcommand>
 * `check <ebuild_file>`: A lightweight structural validator for ebuild files (alias: lint).
 * `deps <ebuild_file>`: Extract and format dependency fields.
 * `query <ebuild_file> --key <key> [--format lines]`: Query specific fields from a parsed ebuild.
+* `delete [--repo dir] <ebuild_file | atom>...`: Remove a recipe or exact matching package version; defaults to the current repository, fails on an unmatched target. Use a precise version and inspect the diff. An unversioned atom can remove all versions.
 * `check-exists <ebuildDir> <version>`: Determine if any revision of a given version exists, returning exit code 0 if found and 1 if not.
 * `next-revision [--inspect <new_ebuild_file>] <ebuildDir> <version>`: Generate the next revision name and optionally inspect contents for changes (preserving Bash heredocs and quoted strings).
 * `upsert --dir <ebuildDir> --package <pkgName> [--version <version>] [--ignore-comments] [--overwrite] [--overwrite-if-invalid] [new_version|bump_type] [filename|-]`: Safely create, reuse, bump, repair, or overwrite an ebuild revision.

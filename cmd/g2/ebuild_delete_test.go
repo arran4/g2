@@ -79,3 +79,77 @@ func TestCmdEbuildDelete(t *testing.T) {
 		t.Errorf("Ebuild was not deleted by atom")
 	}
 }
+
+// Exercise the actual CLI handler with an OS filesystem rooted at /,
+// rather than MockFS, whose relative path behavior masked the bug.
+func TestCmdEbuildDeleteRepositoryLocations(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		arg    string
+		nested bool
+	}{
+		{name: "default"},
+		{name: "dot", arg: "."},
+		{name: "relative", arg: "./overlay", nested: true},
+		{name: "absolute", arg: "absolute", nested: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cwd := t.TempDir()
+			t.Chdir(cwd)
+			repo := cwd
+			if tc.nested {
+				repo = filepath.Join(cwd, "overlay")
+			}
+			pkg := filepath.Join(repo, "app-test", "test-pkg")
+			if err := os.MkdirAll(pkg, 0755); err != nil {
+				t.Fatal(err)
+			}
+			old, retained := filepath.Join(pkg, "test-pkg-1.0.ebuild"), filepath.Join(pkg, "test-pkg-2.0.ebuild")
+			for _, file := range []string{old, retained} {
+				if err := os.WriteFile(file, []byte("EAPI=8\nSRC_URI=\"\"\n"), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(pkg, "metadata.xml"), []byte("<pkgmetadata/>\n"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(pkg, "Manifest"), nil, 0644); err != nil {
+				t.Fatal(err)
+			}
+
+			args := []string{}
+			if tc.arg != "" {
+				location := tc.arg
+				if location == "absolute" {
+					location = repo
+				}
+				args = append(args, "--repo", location)
+			}
+			args = append(args, "=app-test/test-pkg-1.0", "=app-test/test-pkg-1.0")
+			cfg := &CmdEbuildArgConfig{MainArgConfig: &MainArgConfig{}}
+			if err := cfg.cmdEbuildDelete(args); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(old); !os.IsNotExist(err) {
+				t.Fatalf("selected ebuild still exists: %v", err)
+			}
+			for _, file := range []string{retained, filepath.Join(pkg, "Manifest"), filepath.Join(pkg, "metadata.xml")} {
+				if _, err := os.Stat(file); err != nil {
+					t.Fatalf("retained file %s: %v", file, err)
+				}
+			}
+			if err := cfg.cmdEbuildDelete(args); err == nil {
+				t.Fatal("missing exact version reported success")
+			}
+			if _, err := os.Stat(retained); err != nil {
+				t.Fatalf("retained ebuild lost: %v", err)
+			}
+			if err := cfg.cmdEbuildDelete([]string{"--repo", repo, "=app-test/missing-1"}); err == nil {
+				t.Fatal("missing package reported success")
+			}
+			if err := cfg.cmdEbuildDelete([]string{old}); err == nil {
+				t.Fatal("failed explicit file removal reported success")
+			}
+		})
+	}
+}

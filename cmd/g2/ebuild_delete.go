@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -23,7 +24,13 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildDelete(args []string) error {
 		return fmt.Errorf("usage: g2 ebuild delete <ebuild file | ebuild name + version range --repo <name / dir>>")
 	}
 
-	repoDir := *repoFlag
+	// OSFS with an empty base interprets relative paths below the filesystem
+	// root, not the current working directory. Resolve the CLI repository
+	// before passing it to the filesystem-independent helper.
+	repoDir, err := filepath.Abs(*repoFlag)
+	if err != nil {
+		return fmt.Errorf("resolving repository %s: %w", *repoFlag, err)
+	}
 	wfs := NewOSFS("")
 
 	return cfg.DeleteEbuilds(wfs, targets, repoDir)
@@ -57,13 +64,10 @@ func (cfg *CmdEbuildArgConfig) DeleteEbuilds(wfs WritableFS, targets []string, r
 			pkgDir := filepath.Join(repoDir, atom.Category, atom.Name)
 			entries, err := wfs.ReadDir(pkgDir)
 			if err != nil {
-				if os.IsNotExist(err) {
-					log.Printf("Warning: package directory %s not found", pkgDir)
-					continue
-				}
 				return fmt.Errorf("reading package dir %s: %w", pkgDir, err)
 			}
 
+			matched := false
 			for _, e := range entries {
 				if e.IsDir() || !strings.HasSuffix(e.Name(), ".ebuild") {
 					continue
@@ -80,23 +84,37 @@ func (cfg *CmdEbuildArgConfig) DeleteEbuilds(wfs WritableFS, targets []string, r
 				}
 
 				filesToRemove = append(filesToRemove, filepath.Join(pkgDir, e.Name()))
+				matched = true
+			}
+			if !matched {
+				return fmt.Errorf("no ebuild matches %s in %s", target, pkgDir)
 			}
 		}
 	}
 
 	pkgDirsToClean := make(map[string]bool)
+	removed := make(map[string]bool)
+	var failures error
 
 	for _, f := range filesToRemove {
-		if err := wfs.Remove(f); err != nil {
-			log.Printf("Failed to remove ebuild %s: %v", f, err)
+		if removed[f] {
 			continue
 		}
+		if err := wfs.Remove(f); err != nil {
+			failures = errors.Join(failures, fmt.Errorf("removing ebuild %s: %w", f, err))
+			continue
+		}
+		removed[f] = true
 		log.Printf("Removed %s", f)
 		pkgDirsToClean[filepath.Clean(filepath.Dir(f))] = true
 	}
 
 	for pkgDir := range pkgDirsToClean {
-		entries, _ := wfs.ReadDir(pkgDir)
+		entries, err := wfs.ReadDir(pkgDir)
+		if err != nil {
+			failures = errors.Join(failures, fmt.Errorf("reading package dir after removing ebuilds %s: %w", pkgDir, err))
+			continue
+		}
 		ebuildCount := 0
 		for _, e := range entries {
 			if !e.IsDir() && strings.HasSuffix(e.Name(), ".ebuild") {
@@ -150,5 +168,5 @@ func (cfg *CmdEbuildArgConfig) DeleteEbuilds(wfs WritableFS, targets []string, r
 		}
 	}
 
-	return nil
+	return failures
 }
