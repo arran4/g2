@@ -22,6 +22,8 @@ func getTemplateFuncMap() template.FuncMap {
 		"slugify":             sanitizeFilename,
 		"split":               strings.Split,
 		"formatKeywords":      formatKeywordsFunc,
+		"categoryVersionLink": categoryVersionLink,
+		"isWebURL":            isWebURL,
 		"hasPrefix": func(s, prefix any) bool {
 			sStr, ok1 := s.(string)
 			pStr, ok2 := prefix.(string)
@@ -204,7 +206,45 @@ func formatDependencyFunc(baseURL string, dep string) template.HTML {
 	return template.HTML(b.String())
 }
 
-func formatKeywordsFunc(keywords string, baseURL string) template.HTML {
+// A category lists the highest versions across its source repositories. The
+// global package has a picker, not a global ebuild detail page.
+func categoryVersionLink(baseURL, category, name, version string, repos []*g2.SiteData) string {
+	picker := baseURL + "packages/" + url.PathEscape(category) + "/" + url.PathEscape(name) + "/"
+	var links []string
+	for _, repo := range repos {
+		for _, cat := range repo.Categories {
+			if cat.Name != category {
+				continue
+			}
+			for _, pkg := range cat.Packages {
+				if pkg.Name != name {
+					continue
+				}
+				for _, v := range pkg.Versions {
+					if v.Version != version {
+						continue
+					}
+					routeVersion := v.Version
+					if v.Ebuild != nil && v.Ebuild.Vars["PV"] != "" {
+						routeVersion = v.Ebuild.Vars["PV"]
+					}
+					links = append(links, baseURL+"repos/"+url.PathEscape(repo.RepoName)+"/categories/"+url.PathEscape(category)+"/packages/"+url.PathEscape(name)+"/ebuild/"+url.PathEscape(routeVersion)+"/")
+				}
+			}
+		}
+	}
+	if len(links) == 1 {
+		return links[0]
+	}
+	return picker
+}
+
+func isWebURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Host != "" && (u.Scheme == "https" || u.Scheme == "http")
+}
+
+func formatKeywordsFunc(keywords string, baseURL string, available ...[]*AggArch) template.HTML {
 	if keywords == "" {
 		return template.HTML("")
 	}
@@ -224,6 +264,19 @@ func formatKeywordsFunc(keywords string, baseURL string) template.HTML {
 			prefix = "~"
 		}
 
+		if len(available) > 0 {
+			found := false
+			for _, a := range available[0] {
+				if a.Name == arch {
+					found = true
+					break
+				}
+			}
+			if !found {
+				formatted = append(formatted, template.HTMLEscapeString(p))
+				continue
+			}
+		}
 		safeArchText := template.HTMLEscapeString(arch)
 		safeArchURL := url.PathEscape(arch)
 

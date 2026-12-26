@@ -1,4 +1,4 @@
-<h2><a href="../../../">{{.RepoPackage.Category}}</a>/<a href="../../">{{.RepoPackage.Name}}</a> - {{.VersionData.Version}} (<a href="../../../../../../">{{.Repo.RepoName}}</a>)</h2>
+<h2><a href="../../../../">{{.RepoPackage.Category}}</a>/<a href="../../">{{.RepoPackage.Name}}</a> - {{.VersionData.Version}} (<a href="../../../../../../">{{.Repo.RepoName}}</a>)</h2>
 
 <div class="metadata-section">
     <h3>Search</h3>
@@ -92,7 +92,7 @@
         <tr>
             <td>{{if .VersionData.Ebuild.Vars.PV}}{{.VersionData.Ebuild.Vars.PV}}{{else}}{{.VersionData.Version}}{{end}}{{if .VersionData.EbuildRawURL}} <a href="{{.VersionData.EbuildRawURL}}" style="font-size: 0.8em; font-weight: normal; color: #888;">(raw)</a>{{end}}</td>
             <td>{{.VersionData.Ebuild.Vars.EAPI}}</td>
-            <td>{{if and .VersionData.Ebuild.Vars (index .VersionData.Ebuild.Vars "KEYWORDS")}}{{formatKeywords (index .VersionData.Ebuild.Vars "KEYWORDS") .BaseURL}}{{end}}</td>
+            <td>{{if and .VersionData.Ebuild.Vars (index .VersionData.Ebuild.Vars "KEYWORDS")}}{{formatKeywords (index .VersionData.Ebuild.Vars "KEYWORDS") .BaseURL .Arches}}{{end}}</td>
             <td>{{.VersionData.Ebuild.Vars.SLOT}}</td>
         </tr>
     </table>
@@ -229,7 +229,8 @@
     </table>
 </div>
 {{end}}
-<script src="{{$.BaseURL}}search.js"></script>
+<script src="{{$.BaseURL}}search/search_parser.js"></script>
+<script src="{{$.BaseURL}}search/search.js"></script>
 <script>
     document.addEventListener("DOMContentLoaded", async function() {
         const searchEngine = new SearchEngine();
