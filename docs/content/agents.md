@@ -36,3 +36,21 @@ Use `g2 skill update g2` to update a supported local source, or `g2 skill remove
 | Inspect active local overrides | `g2 masks audit --format json` |
 
 Use the smallest operation that answers the task; do not turn a read-only review into a mutation simply because a command offers a repair flag.
+
+## Ask for an action with a verification boundary
+
+For a repository-only maintenance task, an appropriate agent request is:
+
+> Inspect app-misc/example in this checkout. Identify the current version and
+> relevant Manifest/metadata/cache files, plan the new candidate with G2, show
+> whether the action is create/revision/unchanged and list the intended paths.
+> Do not apply, push or publish until asked. Distinguish a missing master or
+> unavailable native evaluation from failed validation.
+
+Point the agent at the [package lifecycle tutorial](../package-lifecycle/),
+[repository concepts](../repository-concepts/), [quality and CI](../quality-and-ci/)
+and current [manual](../reference/). If you want changes rather than planning,
+specify the exact intended scope and ask for the actual Git diff and test
+results. For extraction scripts, use [release data extraction](../release-sources/)
+and explicitly decide what to do when there are zero or multiple matching
+assets. Avoid undocumented aliases or flags; read current help.

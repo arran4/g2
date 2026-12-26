@@ -5,15 +5,18 @@
 ## Documentation
 - [Overview](https://arran4.github.io/g2/)
 - [Getting started](https://arran4.github.io/g2/getting-started/)
+- [Repositories, packages and versions](https://arran4.github.io/g2/repository-concepts/)
+- [Tutorial: package lifecycle](https://arran4.github.io/g2/package-lifecycle/)
 - [Maintain an overlay](https://arran4.github.io/g2/maintain-overlays/)
 - [Quality and CI](https://arran4.github.io/g2/quality-and-ci/)
+- [Extract upstream release data](https://arran4.github.io/g2/release-sources/)
 - [Search and publish overlay websites](https://arran4.github.io/g2/find-packages/)
 - [Inspect Portage configuration](https://arran4.github.io/g2/portage-config/)
 - [Use G2 with AI agents](https://arran4.github.io/g2/agents/)
+- [Troubleshooting and verification](https://arran4.github.io/g2/troubleshooting/)
 - [Command reference](https://arran4.github.io/g2/reference/)
 - [Generated overlay sample homepage](https://arran4.github.io/g2/demo/)
 - [Sample search page](https://arran4.github.io/g2/demo/search/)
-- [Known deeper sample navigation limitations](https://github.com/arran4/g2/issues/682)
 
 ## Source Markdown
 - [Canonical man-page source](https://raw.githubusercontent.com/arran4/g2/main/doc/g2.1.md)
