@@ -1548,6 +1548,7 @@ func generateRepoPackagesPages(repoDir string, tmpl *template.Template, site *g2
 					Repo:             site,
 					RepoPackage:      &pkg,
 					VersionData:      &v,
+					Arches:           data.Arches,
 					FilteredManifest: filteredManifest,
 					Version:          version,
 					GenInfo:          genInfo,

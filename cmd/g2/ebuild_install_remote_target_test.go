@@ -109,3 +109,20 @@ func TestInstallRemoteTargetAdvance(t *testing.T) {
 		})
 	}
 }
+
+func TestInstallRemoteTargetRejectsSameEndpoint(t *testing.T) {
+	_, bare := gitInstallCheckout(t)
+	alias := filepath.Join(t.TempDir(), "alias.git")
+	if err := os.Symlink(bare, alias); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &CmdEbuildArgConfig{MainArgConfig: &MainArgConfig{}}
+	err := cfg.cmdEbuildInstall([]string{"--from", "git:" + bare, "--to", "git:" + alias, "--mode", "push", "app-misc/demo"})
+	if err == nil || !strings.Contains(err.Error(), "must differ") {
+		t.Fatalf("expected same repository error, got %v", err)
+	}
+	if !sameInstallGitLocation("https://example.org/org/overlay.git", "git@example.org:org/overlay") ||
+		sameInstallGitLocation("ssh://git@example.org:2222/org/overlay.git", "https://example.org/org/overlay.git") {
+		t.Fatal("incorrect hosted repository identity")
+	}
+}

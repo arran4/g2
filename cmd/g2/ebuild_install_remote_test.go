@@ -72,7 +72,7 @@ func TestInstallRemoteURL(t *testing.T) {
 			t.Fatalf("rejected %q: %v", input, err)
 		}
 	}
-	for _, input := range []string{"https://secret@git.example.org/repo", "ssh://user:secret@git.example.org/repo", "http://git.example.org/repo", "git:relative-without-selector"} {
+	for _, input := range []string{"https://secret@git.example.org/repo", "ssh://user:secret@git.example.org/repo", "http://git.example.org/repo", "https://git.example.org/org/overlay/raw/main/app-misc/demo/demo-1.ebuild", "git:relative-without-selector"} {
 		if _, _, err := installGitURL(input); err == nil || strings.Contains(err.Error(), "secret") {
 			t.Fatalf("unsafe or credential-bearing error for %q: %v", input, err)
 		}

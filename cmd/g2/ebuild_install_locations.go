@@ -12,8 +12,9 @@ import (
 )
 
 type installLocation struct {
-	Path string
-	File bool
+	Path       string
+	File       bool
+	Repository bool
 }
 
 type installLocations struct {
@@ -28,6 +29,7 @@ func hasDirectoryComponent(value string) bool {
 // resolve distinguishes explicitly typed locations from bare local paths and configured repository names.
 func (l installLocations) resolve(value string, source, legacy bool) (installLocation, error) {
 	kind, name := "", value
+	configuredRepo := false
 	for _, prefix := range []string{"file:", "dir:", "repo:", "git:"} {
 		if after, ok := strings.CutPrefix(value, prefix); ok {
 			kind, name = strings.TrimSuffix(prefix, ":"), after
@@ -63,6 +65,7 @@ func (l installLocations) resolve(value string, source, legacy bool) (installLoc
 					return installLocation{}, err
 				}
 				name, kind = repo.Location, "dir"
+				configuredRepo = true
 				// A configured repository must be present, even for a destination.
 				if info, err := os.Stat(name); err != nil {
 					return installLocation{}, err
@@ -84,7 +87,7 @@ func (l installLocations) resolve(value string, source, legacy bool) (installLoc
 		return installLocation{}, fmt.Errorf("resolving install location %q: %w", value, err)
 	}
 	if info.IsDir() && kind != "file" {
-		return installLocation{Path: name}, nil
+		return installLocation{Path: name, Repository: configuredRepo}, nil
 	}
 	if source && kind != "dir" && kind != "repo" && info.Mode().IsRegular() && strings.HasSuffix(name, ".ebuild") {
 		return installLocation{Path: name, File: true}, nil
@@ -119,6 +122,55 @@ func readInstallSidecar(explicit, candidate, basename string) (string, []byte, e
 		return "", nil, fmt.Errorf("reading %s: %w", name, err)
 	}
 	return name, content, nil
+}
+
+// selectLocalDirectoryInstallCandidate interprets a configured repository as a
+// repository root. An ordinary directory containing ebuilds is a package
+// directory; infer its category/name from the path and use the same version
+// selector and safety checks as repository imports.
+func selectLocalDirectoryInstallCandidate(source installLocation, args []string, includeLive bool) (root, candidate, atom string, err error) {
+	root, err = filepath.Abs(source.Path)
+	if err != nil {
+		return "", "", "", err
+	}
+	var inferred string
+	if !source.Repository {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			return "", "", "", err
+		}
+		for _, entry := range entries {
+			if strings.HasSuffix(entry.Name(), ".ebuild") && !entry.IsDir() {
+				category, name := filepath.Base(filepath.Dir(root)), filepath.Base(root)
+				inferred = category + "/" + name
+				if _, err := g2.ValidatePackageIdentity(category, name, name+"-1.ebuild"); err != nil {
+					return "", "", "", fmt.Errorf("invalid source package directory %q: %w", source.Path, err)
+				}
+				root = filepath.Dir(filepath.Dir(root))
+				break
+			}
+		}
+	}
+	if inferred == "" {
+		if len(args) != 1 {
+			return "", "", "", fmt.Errorf("repository source requires exactly one positional package atom (or use the package directory directly)")
+		}
+		inferred = args[0]
+	} else {
+		switch len(args) {
+		case 0:
+		case 1:
+			requested := g2.ParsePackageAtom(args[0])
+			if requested.Category+"/"+requested.Name != inferred {
+				return "", "", "", fmt.Errorf("source package directory is %s, not %q", inferred, args[0])
+			}
+			inferred = args[0]
+		default:
+			return "", "", "", fmt.Errorf("package directory source accepts at most one positional package atom")
+		}
+	}
+	candidate, atom, err = selectLocalInstallCandidate(root, inferred, includeLive)
+	return root, candidate, atom, err
 }
 
 // selectLocalInstallCandidate picks exactly one matching version. Default excludes common

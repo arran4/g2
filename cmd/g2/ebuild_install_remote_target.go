@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,33 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 )
+
+// Detect equivalent explicit Git endpoints before cloning. Local aliases are
+// resolved through symlinks; URL schemes and users do not change repository
+// identity on the same standard host. Distinct explicit ports remain distinct.
+func sameInstallGitLocation(a, b string) bool {
+	key := func(raw string) string {
+		if filepath.IsAbs(raw) {
+			if canonical, err := filepath.EvalSymlinks(raw); err == nil {
+				raw = canonical
+			}
+			return filepath.Clean(raw)
+		}
+		if strings.HasPrefix(raw, "git@") && !strings.Contains(raw, "://") {
+			raw = "ssh://" + strings.Replace(raw, ":", "/", 1)
+		}
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" {
+			return raw
+		}
+		port := u.Port()
+		if (u.Scheme == "https" && port == "443") || (u.Scheme == "ssh" && port == "22") {
+			port = ""
+		}
+		return strings.ToLower(u.Hostname()) + ":" + port + "/" + strings.TrimSuffix(strings.Trim(u.Path, "/"), ".git")
+	}
+	return key(a) == key(b)
+}
 
 type installRemoteCheckout struct {
 	root string
