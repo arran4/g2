@@ -18,7 +18,13 @@ import (
 
 func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 	fsFlags := flag.NewFlagSet("install", flag.ExitOnError)
-	repoFlag := fsFlags.String("repo", ".", "Target repository name or directory")
+	repoFlag := fsFlags.String("repo", "", "Legacy target directory (alias for --to)")
+	fromFlag := fsFlags.String("from", "", "Source ebuild file, package directory, local repository (name or directory), or - (stdin); file:, dir:, repo: selectors")
+	toFlag := fsFlags.String("to", "", "Target local repository name or directory (repo: or dir: selector)")
+	modeFlag := fsFlags.String("mode", "apply", "Installation mode (local apply)")
+	liveFlag := fsFlags.Bool("include-live", false, "Include live 9999 versions in source selection")
+	var fileFlags installFileFlags
+	fsFlags.Var(&fileFlags, "file", "AUX source path, optionally source=relative-target (repeatable)")
 	atomFlag := fsFlags.String("atom", "", "Explicit target package atom (e.g. category/package)")
 	categoryFlag := fsFlags.String("category", "", "Explicit target category")
 	manifestFlag := fsFlags.String("manifest", "", "Path to Gentoo Manifest file supplying precomputed DIST artifact facts")
@@ -67,37 +73,100 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 		}
 	}
 
+	if *modeFlag != "apply" {
+		return fmt.Errorf("unsupported installation mode %q; only local apply is supported", *modeFlag)
+	}
+	if *repoFlag != "" && *toFlag != "" {
+		return fmt.Errorf("--to and --repo cannot both be supplied")
+	}
+	loc := installLocations{reposConf: *reposConfFlag, noDiscovery: *noRepoDiscoveryFlag}
+	dest := *toFlag
+	legacy := *repoFlag != ""
+	if legacy {
+		dest = *repoFlag
+	}
+	if dest == "" {
+		dest = "."
+	}
+	targetRepo, err := loc.resolve(dest, false, legacy)
+	if err != nil {
+		return err
+	}
+
 	targets := fsFlags.Args()
-	if len(targets) == 0 {
+	sourceAtom := *atomFlag
+	var packageDir string
+	if *fromFlag != "" {
+		if *fromFlag == "-" {
+			if len(targets) != 1 {
+				return fmt.Errorf("--from - requires an ebuild filename")
+			}
+			targets = append([]string{"-"}, targets...)
+		} else {
+			source, err := loc.resolve(*fromFlag, true, false)
+			if err != nil {
+				return err
+			}
+			if source.File {
+				if len(targets) != 0 {
+					return fmt.Errorf("unexpected positional arguments with file source")
+				}
+				targets = []string{source.Path}
+			} else {
+				if *atomFlag != "" {
+					return fmt.Errorf("--atom is only supported for file or stdin sources; use a positional package atom for directory sources")
+				}
+				sourceRoot, candidate, atom, err := selectLocalDirectoryInstallCandidate(source, targets, *liveFlag)
+				if err != nil {
+					return err
+				}
+				sourceAtom, targets = atom, []string{candidate}
+				packageDir = filepath.Dir(candidate)
+				srcRoot, err := filepath.Abs(sourceRoot)
+				if err != nil {
+					return err
+				}
+				dstRoot, err := filepath.Abs(targetRepo.Path)
+				if err != nil {
+					return err
+				}
+				if resolved, err := filepath.EvalSymlinks(srcRoot); err == nil {
+					srcRoot = resolved
+				}
+				if resolved, err := filepath.EvalSymlinks(dstRoot); err == nil {
+					dstRoot = resolved
+				}
+				if srcRoot == dstRoot {
+					return fmt.Errorf("source and destination repositories must differ")
+				}
+			}
+		}
+	}
+	if len(targets) == 0 || (targets[0] == "-" && len(targets) != 2) || (targets[0] != "-" && len(targets) != 1) {
 		return fmt.Errorf("usage: g2 ebuild install [flags] <ebuild file | - <ebuild filename>>")
 	}
-
-	var suppliedManifestContent []byte
-	if *manifestFlag != "" {
-		b, err := os.ReadFile(*manifestFlag)
-		if err != nil {
-			return fmt.Errorf("reading --manifest %s: %w", *manifestFlag, err)
-		}
-		suppliedManifestContent = b
+	manifestPath, suppliedManifestContent, err := readInstallSidecar(*manifestFlag, targets[0], "Manifest")
+	if err != nil {
+		return err
 	}
-
-	var suppliedMetadataContent []byte
-	if *metadataFlag != "" {
-		b, err := os.ReadFile(*metadataFlag)
-		if err != nil {
-			return fmt.Errorf("reading --metadata %s: %w", *metadataFlag, err)
-		}
-		suppliedMetadataContent = b
+	metadataPath, suppliedMetadataContent, err := readInstallSidecar(*metadataFlag, targets[0], "metadata.xml")
+	if err != nil {
+		return err
+	}
+	auxFiles, err := readInstallAuxFiles(fileFlags, packageDir)
+	if err != nil {
+		return err
 	}
 
 	wfs := NewOSFS("")
 	opts := g2.InstallEbuildOptions{
-		RepoDir:                 *repoFlag,
+		RepoDir:                 targetRepo.Path,
 		Category:                *categoryFlag,
-		Atom:                    *atomFlag,
-		SuppliedManifestPath:    *manifestFlag,
+		Atom:                    sourceAtom,
+		SuppliedManifestPath:    manifestPath,
 		SuppliedManifestContent: suppliedManifestContent,
-		SuppliedMetadataPath:    *metadataFlag,
+		SuppliedMetadataPath:    metadataPath,
+		AuxFiles:                auxFiles,
 		SuppliedMetadataContent: suppliedMetadataContent,
 		VerifyContent:           verifyMode,
 		OverwritePolicy:         overwritePolicy,
@@ -204,7 +273,7 @@ func readInstallCandidate(wfs WritableFS, targets []string, stdin io.Reader) (fi
 		return filepath.Base(targets[1]), "-", b, nil
 	}
 	if _, isOSFS := wfs.(*OSFS); isOSFS || wfs == nil {
-		b, err := os.ReadFile(target)
+		b, err := readRegularInstallFile(target)
 		if err != nil {
 			return "", "", nil, fmt.Errorf("reading file %s: %w", target, err)
 		}

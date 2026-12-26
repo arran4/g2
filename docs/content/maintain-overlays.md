@@ -26,12 +26,21 @@ Gentoo revisions (`-r1`, `-r2`) describe changes to packaging of the same upstre
 Use the modern package-scoped installer rather than coordinating a series of partial writes:
 
 ```sh
-g2 ebuild install --repo . --atom app-misc/example \
+g2 ebuild install --to . --atom app-misc/example \
   --manifest /path/to/Manifest --metadata /path/to/metadata.xml \
-  --dry-run --format json /path/to/example-1.2.0.ebuild
+  --from /path/to/example-1.2.0.ebuild --dry-run --format json
 ```
 
-Here the paths and atom are placeholders for your prepared files. `--manifest` and `--metadata` are optional inputs. Use an explicit **local directory** for `--repo`. This command does not install the package on the host, commit Git changes, push a branch, or create a PR.
+Here the paths and atom are placeholders for your prepared files. `--manifest` and `--metadata` are optional explicit overrides; a source path containing a directory (including `./`) discovers its regular sibling files if present. A bare filename or stdin does not. `--to` accepts a local directory or configured repository; `--repo` remains a compatibility alias. This command does not install the package on the host, commit Git changes, push a branch, or create a PR.
+
+To import a package directory or an individual version from another local overlay:
+
+```sh
+g2 ebuild install --from ./other-overlay/app-misc/example --to . --dry-run
+g2 ebuild install --from dir:./other-overlay --to . --dry-run '=app-misc/example-1.2.0'
+```
+
+A package directory infers the category and name; an overlay requires a positional atom. Both select the highest matching non-live version unless an exact live version or `--include-live` is requested. The optional atom for a package directory must constrain that same package. Add `--file source[=relative/path]` for an explicit AUX file under the target package's `files/` tree. Existing differing AUX files cause a preflight failure. Use typed `file:`, `dir:` or `repo:` when paths and configured repository names are ambiguous. Only local transfers are implemented; a remote Git or raw HTTP ebuild URL is not a supported source yet.
 
 An example dry-run report (selected fields from a synthetic package with no DIST files):
 
@@ -54,7 +63,7 @@ With `--verify-content none` (default), existing valid DIST facts are trusted; m
 
 If cache computation cannot be completed, CI mode preserves existing valid cache and reports the deferral. Use strict mode for work that requires authoritative cache data, and supply the masters or native environment it needs. If applying fails part way through, inspect the reported paths and Git diff: there is no automatic multi-file rollback.
 
-The older `g2 overlay ebuild install` has different semantics and can trigger whole-repository updates. Do not conflate it with the newer, package-scoped `g2 ebuild install`.
+The older `g2 overlay ebuild install` spelling now delegates to the same package-scoped installer. If you relied on its earlier whole-repository side effects, explicitly run the maintenance commands in the relevant sections below.
 
 ## Verify archives before repair
 
