@@ -21,4 +21,17 @@ If you maintain an overlay, a release might require selecting an ebuild revision
 
 Use G2 alongside, not instead of, [Portage](https://wiki.gentoo.org/wiki/Portage) and [pkgcheck](https://github.com/pkgcore/pkgcheck). G2 is particularly useful for repository preparation and repeatable repository-only CI. Portage remains the authority for building and installing packages on a configured Gentoo system; pkgcheck provides complementary QA checks. A successful static check does not guarantee an ebuild will build on all profiles.
 
-[Start with a hands-on example](getting-started/) or browse the command reference below. The [generated sample homepage](demo/) and [search page](demo/search/) show actual output from a small test repository. They are distinct from this user documentation. Some deeper package/repository navigation is currently incorrect ([G2 #682](https://github.com/arran4/g2/issues/682)); treat the sample as a preview, not a fully working tutorial website.
+[Start with a hands-on example](getting-started/) or browse the command reference below. The [generated sample homepage](demo/) and [search page](demo/search/) show actual output from a small test repository. They are distinct from this user documentation. The example is a small test repository, not a general guarantee about every overlay. The documentation build checks its local generated navigation as well as the manual.
+
+## Learn by doing
+
+New to Gentoo packaging? Start with [repository concepts](repository-concepts/)
+to understand the files and package identity, then follow the complete
+[package lifecycle tutorial](package-lifecycle/) from a candidate ebuild to
+a new revision and verified indexes. If you automate upstream releases,
+[release data extraction](release-sources/) shows how to obtain one reliable
+version or asset from structured data.
+
+Use [troubleshooting](troubleshooting/) when a result differs from your
+expectations. The [reference](reference/) is the authoritative command and
+flag catalogue; the guides explain the tasks you can accomplish with it.

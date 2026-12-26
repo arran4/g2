@@ -4,6 +4,8 @@ description: "Safely introduce ebuild revisions, manage Manifest checksums, meta
 weight: 20
 ---
 
+The [repository concepts guide](../repository-concepts/) explains the files and masters. For a reproducible, end-to-end example including an actual apply and revision, follow the [package lifecycle tutorial](../package-lifecycle/).
+
 ## Choose the smallest operation
 
 An **overlay** is a repository of recipes and accompanying metadata, not a directory of installed binaries. Check the root of your working checkout first. For a new empty checkout, `g2 overlay init --overlay-name example-overlay` creates initial repository profile files and attempts to fetch `metadata/layout.conf`; inspect the resulting layout and masters before using it. Do not assume the network fetch succeeded.
@@ -90,3 +92,25 @@ g2 manifest verify app-misc/example
 ```
 
 Use native Gentoo package tests before publication when the ebuild, dependencies or ports changed. See [Quality and CI](../quality-and-ci/) for checks on other platforms and [the manual](../reference/) for flags.
+
+## Maintain USE and eclass metadata deliberately
+
+Repository-wide discovery can be convenient after a number of changes, but it
+can also modify files outside the package you intended to update. For one local
+flag, work directly with its package metadata:
+
+```sh
+g2 metadata -use-add "example:Enable the example component"   app-misc/example/metadata.xml
+```
+
+Use the [USE reference](../reference/#use) to select global, local or
+USE_EXPAND descriptions, and check the actual `IUSE` value before removing
+metadata. A local description does not enable the flag on a user's machine.
+
+Inspect an existing inherited eclass with `g2 eclass explain eclass/example.eclass`.
+Install or remove eclasses only as a deliberate source change: the installer
+can download a Gentoo eclass and place it in the repository, and changes to
+an eclass can affect every recipe that inherits it. Reevaluate consumers and
+their caches using the appropriate masters. [Troubleshooting](../troubleshooting/#cache-and-master-repositories)
+explains how to distinguish missing evaluation context from a real cache
+defect.
