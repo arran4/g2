@@ -12,6 +12,7 @@ import (
 
 	"github.com/arran4/g2"
 	"github.com/arran4/g2/lints"
+	"github.com/go-git/go-git/v5/plumbing/transport"
 
 	_ "github.com/arran4/g2/lints/ebuild"
 )
@@ -22,7 +23,13 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 	fromFlag := fsFlags.String("from", "", "Source ebuild file, package directory, local repository (name or directory), Git repository URL or - (stdin); file:, dir:, repo:, git: selectors")
 	fromRef := fsFlags.String("from-ref", "", "Remote source branch, tag or exact commit (default remote HEAD)")
 	toFlag := fsFlags.String("to", "", "Target local repository name or directory, or Git repository URL (repo:, dir:, git: selectors)")
-	modeFlag := fsFlags.String("mode", "apply", "Installation mode (apply, commit, or push)")
+	modeFlag := fsFlags.String("mode", "apply", "Installation mode (apply for local, pr for supported remote; commit or push explicit)")
+	fromTokenEnv := fsFlags.String("from-token-env", "", "Existing environment variable containing the source HTTPS token")
+	fromTokenUser := fsFlags.String("from-token-user", "", "Source HTTPS username (default for github.com/gitlab.com)")
+	toTokenEnv := fsFlags.String("to-token-env", "", "Existing environment variable containing destination HTTPS token")
+	toTokenUser := fsFlags.String("to-token-user", "", "Destination HTTPS username (default for GitHub/GitLab)")
+	toBranch := fsFlags.String("to-branch", "", "New review branch (--mode pr only; default unique generated name)")
+	toProvider := fsFlags.String("to-provider", "", "Review provider (github or gitlab); explicitly select gitlab for self-hosted")
 	gitBackend := fsFlags.String("git-backend", "go-git", "Git backend for commit/push (go-git, or explicitly opt in to git for commit)")
 	gitMessage := fsFlags.String("message", "", "Commit message")
 	toRemote := fsFlags.String("to-remote", "origin", "Configured destination remote")
@@ -80,15 +87,9 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 	}
 
 	switch *modeFlag {
-	case "apply", "commit", "push":
+	case "apply", "commit", "push", "pr":
 	default:
 		return fmt.Errorf("unsupported installation mode %q", *modeFlag)
-	}
-	if *modeFlag == "apply" && (*gitBackend != "go-git" || *gitMessage != "" || *toRemote != "origin" || *toBase != "" || *expectedBase != "") {
-		return fmt.Errorf("git options require explicit --mode commit or push")
-	}
-	if *modeFlag == "commit" && (*toRemote != "origin" || *toBase != "") {
-		return fmt.Errorf("remote selection requires --mode push")
 	}
 	if *repoFlag != "" && *toFlag != "" {
 		return fmt.Errorf("--to and --repo cannot both be supplied")
@@ -106,10 +107,58 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 	if err != nil {
 		return err
 	}
+	var modeExplicit bool
+	fsFlags.Visit(func(f *flag.Flag) {
+		if f.Name == "mode" {
+			modeExplicit = true
+		}
+	})
+	if remoteDestination && !modeExplicit {
+		*modeFlag = "pr"
+	}
+	if *modeFlag == "apply" && (*gitBackend != "go-git" || *gitMessage != "" || *toRemote != "origin" || *toBase != "" || *expectedBase != "" || *toTokenEnv != "" || *toTokenUser != "") {
+		return fmt.Errorf("git destination options require an explicit publication mode")
+	}
+	if *modeFlag == "commit" && (*toRemote != "origin" || *toBase != "" || *toTokenEnv != "" || *toTokenUser != "") {
+		return fmt.Errorf("remote selection requires --mode push or pr")
+	}
+	if *modeFlag != "pr" && (*toBranch != "" || *toProvider != "") {
+		return fmt.Errorf("--to-branch and --to-provider require --mode pr")
+	}
+	var review installReviewProvider
+	var destAuth transport.AuthMethod
+	if remoteDestination {
+		token, err := readInstallToken(*toTokenEnv, os.LookupEnv)
+		if err != nil {
+			return err
+		}
+		user := *toTokenUser
+		if *modeFlag == "pr" {
+			provider, err := newInstallHostedReview(destinationURL, *toProvider, token)
+			if err != nil {
+				return err
+			}
+			review = provider
+			if user == "" && provider.provider == "gitlab" {
+				user = "oauth2"
+			}
+			if *toBranch != "" {
+				if _, err := installReviewBranch(*toBranch, "refs/heads/"+strings.TrimPrefix(*toBase, "refs/heads/"), "", ""); err != nil {
+					return err
+				}
+			}
+		}
+		destAuth, err = installHTTPSAuth(destinationURL, user, token)
+		if err != nil {
+			return err
+		}
+	} else if *modeFlag == "pr" || *toTokenEnv != "" || *toTokenUser != "" {
+		return fmt.Errorf("review mode and explicit destination HTTPS authentication require a remote --to URL")
+	}
 	var targetRepo installLocation
 	if remoteDestination {
-		if legacy || *modeFlag != "push" || *gitBackend != "go-git" || *toRemote != "origin" {
-			return fmt.Errorf("remote destination requires --to, --mode push, default go-git backend and origin")
+		if legacy || (*modeFlag != "push" && *modeFlag != "pr") || *gitBackend != "go-git" || *toRemote != "origin" {
+			return fmt.Errorf("remote destination requires --to, --mode push or pr, default go-git backend and origin")
 		}
 	} else {
 		targetRepo, err = loc.resolve(dest, false, legacy)
@@ -122,13 +171,13 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 	sourceAtom := *atomFlag
 	var packageDir string
 	var sourceSnapshot *installSourceSnapshot
-	if *fromRef != "" && *fromFlag == "" {
-		return fmt.Errorf("--from-ref requires a Git repository source")
+	if (*fromRef != "" || *fromTokenEnv != "" || *fromTokenUser != "") && (*fromFlag == "" || *fromFlag == "-") {
+		return fmt.Errorf("source Git options require a Git repository source")
 	}
 	if *fromFlag != "" {
 		if *fromFlag == "-" {
 			if *fromRef != "" {
-				return fmt.Errorf("--from-ref requires a Git repository source")
+				return fmt.Errorf("source Git options require a Git repository source")
 			}
 			if len(targets) != 1 {
 				return fmt.Errorf("--from - requires an ebuild filename")
@@ -144,15 +193,23 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 				if remoteDestination && sameInstallGitLocation(remoteURL, destinationURL) {
 					return fmt.Errorf("source and destination repositories must differ")
 				}
-				root, snapshot, cleanup, err := checkoutInstallSource(remoteURL, *fromRef)
+				token, err := readInstallToken(*fromTokenEnv, os.LookupEnv)
+				if err != nil {
+					return err
+				}
+				auth, err := installHTTPSAuth(remoteURL, *fromTokenUser, token)
+				if err != nil {
+					return err
+				}
+				root, snapshot, cleanup, err := checkoutInstallSource(remoteURL, *fromRef, auth)
 				if err != nil {
 					return err
 				}
 				defer cleanup()
 				sourceSnapshot, source = snapshot, installLocation{Path: root}
 			} else {
-				if *fromRef != "" {
-					return fmt.Errorf("--from-ref requires a Git repository source")
+				if *fromRef != "" || *fromTokenEnv != "" || *fromTokenUser != "" {
+					return fmt.Errorf("source Git options require a Git repository source")
 				}
 				source, err = loc.resolve(*fromFlag, true, false)
 				if err != nil {
@@ -234,7 +291,7 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 	}
 	var publication *installGitTransaction
 	gitOpts := installGitOptions{
-		mode: *modeFlag, backend: *gitBackend, message: *gitMessage, remote: *toRemote, base: *toBase, expectedBase: *expectedBase, dryRun: *dryRunFlag,
+		mode: *modeFlag, backend: *gitBackend, message: *gitMessage, remote: *toRemote, base: *toBase, expectedBase: *expectedBase, dryRun: *dryRunFlag, auth: destAuth, review: review, reviewBranch: *toBranch,
 	}
 	if *modeFlag != "apply" && !remoteDestination {
 		publication, err = openInstallGitTransaction(targetRepo.Path, gitOpts)
@@ -293,6 +350,9 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 		}
 		if gitResult != nil {
 			fmt.Printf("  git: %s %s\n", gitResult.State, gitResult.Commit)
+			if gitResult.ReviewURL != "" {
+				fmt.Printf("  review: %s\n", gitResult.ReviewURL)
+			}
 		}
 		for _, r := range res.DeferredReasons {
 			fmt.Printf("  deferred: %s\n", r)

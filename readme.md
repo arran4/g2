@@ -209,7 +209,7 @@ g2 ebuild <subcommand>
 * `next-revision [--inspect <new_ebuild_file>] <ebuildDir> <version>`: Generate the next revision name and optionally inspect contents for changes (preserving Bash heredocs and quoted strings).
 * `upsert --dir <ebuildDir> --package <pkgName> [--version <version>] [--ignore-comments] [--overwrite] [--overwrite-if-invalid] [new_version|bump_type] [filename|-]`: Safely create, reuse, bump, repair, or overwrite an ebuild revision.
 * `deduplicate [--dry-run] [--format text|json] [--mode ci|strict] [--master-repo name=path,...] [--repos-conf path] [--use-portage] [targets...]`: Safely deduplicate superseded ebuilds, obsolete Manifest entries, and stale cache entries, deferring packages with uncertain retained sources without deleting files.
-* `install [--from <source>] [--from-ref <ref>] [--to <destination>] [--repo <dir>] [--file <source[=AUX-path]>] [--include-live] [--mode apply|commit|push] [--git-backend go-git|git] [--message <text>] [--to-remote <remote>] [--to-base <branch>] [--to-expected-base <sha>] [--atom <cat/pkg>] [--category <cat>] [--manifest <path>] [--metadata <path>] [--verify-content none|new|all] [--overwrite] [--overwrite-if-invalid] [--cache-mode ci|strict|none] [--resolve-eclasses] [--master-repo name=path,...] [--repos-conf path] [--no-repo-discovery] [--use-portage] [--dry-run] [--format text|json] [ebuild_file | - <ebuild_filename> | package_atom]`: Transactionally validate, select a safe revision, reconcile package `Manifest`, update optional package `metadata.xml`, and update package-scoped `md5-cache`.
+* `install [--from <source>] [--from-ref <ref>] [--from-token-env <name>] [--from-token-user <user>] [--to <destination>] [--repo <dir>] [--file <source[=AUX-path]>] [--include-live] [--mode apply|commit|push|pr] [--git-backend go-git|git] [--message <text>] [--to-remote <remote>] [--to-base <branch>] [--to-expected-base <sha>] [--to-branch <new-review-branch>] [--to-provider github|gitlab] [--to-token-env <name>] [--to-token-user <user>] [--atom <cat/pkg>] [--category <cat>] [--manifest <path>] [--metadata <path>] [--verify-content none|new|all] [--overwrite] [--overwrite-if-invalid] [--cache-mode ci|strict|none] [--resolve-eclasses] [--master-repo name=path,...] [--repos-conf path] [--no-repo-discovery] [--use-portage] [--dry-run] [--format text|json] [ebuild_file | - <ebuild_filename> | package_atom]`: Transactionally validate, select a safe revision, reconcile package `Manifest`, update optional package `metadata.xml`, and update package-scoped `md5-cache`.
 
 #### `ebuild install` sources, destinations and compatibility
 
@@ -248,7 +248,7 @@ are cloned read-only into a private temporary checkout. `--from-ref` selects
 an exact commit SHA, branch or tag; use `refs/heads/name` or `refs/tags/name`
 when those names coincide. The default is the advertised remote HEAD.
 The selected commit is reported and the temporary checkout is removed.
-HTTPS URLs must not contain credentials. Private HTTPS authentication is not yet supported.
+HTTPS URLs must not contain credentials. Explicit `--from-token-env VARIABLE` reads a token already provided in your environment. For hosts other than github.com or gitlab.com, also pass `--from-token-user USER`.
 All flag arguments precede the positional ebuild filename or atom.
 Local apply is the default and has no destination Git effects. Explicit
 `--mode commit` commits only the successfully installed package files into an
@@ -264,7 +264,7 @@ Git; `--git-backend git` expressly enables system Git for commit mode (e.g.
 signed commits). The guarded push implementation uses Go Git's expected-remote-ref
 check and normal fast-forward validation; native Git push is not yet enabled.
 
-A Git URL destination uses `--mode push`, not local apply or commit:
+A Git URL destination supports explicit `--mode push` or hosted review, not local apply or commit:
 
 ```bash
 g2 ebuild install --from ./example-1.2.ebuild --to git:ssh://git@example.org/overlay.git --mode push --atom app-misc/example
@@ -279,6 +279,34 @@ and its cache did not change. An explicit `--to-expected-base` forbids retry.
 Overlapping changes or a rewritten history stop the operation. Dry run does
 not push. A failed remote-destination install discards only its own temporary
 checkout; local checkout push mode still retains its own commit.
+
+For a GitHub or GitLab HTTPS destination, `--mode pr` opens a pull/merge request
+instead of pushing to the primary branch. With an appropriate explicitly named
+token this is the default for a remote destination; other Git hosts require
+explicit `--mode push`.
+
+```bash
+g2 ebuild install --from ./other-overlay --to https://github.com/example/overlay.git --to-token-env GH_TOKEN --mode pr --dry-run app-misc/example
+g2 ebuild install --from git:https://example.org/source.git --from-ref stable --from-token-env SOURCE_TOKEN --from-token-user oauth2 --to https://gitlab.example.org/team/overlay.git --to-provider gitlab --to-token-env DEST_TOKEN --mode pr '=app-misc/example-1.2'
+```
+
+Review creation uses the destination's actual primary branch unless overridden
+with `--to-base`. G2 creates a new branch at the verified base (a unique name by
+default; use `--to-branch` to choose an absent ref), pushes only the verified
+package commit with no force, rechecks the primary branch, and opens a review.
+The primary branch is not modified or merged. If the branch was created but a
+later step fails, G2 reports the partial publication rather than deleting the
+branch. Explicit `--to-token-env VARIABLE` names an existing environment
+credential for the Git/API operations. A custom host needs
+`--to-provider gitlab` for review or `--to-token-user USER` for generic direct
+HTTPS push. Credentials must authorize Git and review operations on the chosen
+repository. They are not embedded in URLs. Choose a canonical HTTPS URL for
+authenticated operations: credential-bearing Git and review API requests refuse redirects. No credentials are requested interactively.
+GitHub review currently supports github.com; GitLab supports gitlab.com and an
+explicit self-hosted HTTPS URL at the domain root. Review mode is for a remote
+URL destination; local checkout publication still supports commit or push.
+A dry-run or unchanged installation does not create branches or reviews.
+Review API writes are not retried automatically.
 
 * `g2 ebuild install` is now **package-scoped by default**: it validates the candidate ebuild, `--manifest`, and `--metadata` in memory before touching destination files, propagates Manifest/validation errors strictly, and no longer runs repository-wide `use discover`, `pkg_desc_index`, or whole-repo `cache generate` implicitly.
 * Existing callers that previously relied on whole-repo side effects should run `g2 use discover --repo <repo>`, `g2 pkg-desc-index generate --repo <repo>`, and `g2 cache generate --repo <repo>` explicitly after package installation.

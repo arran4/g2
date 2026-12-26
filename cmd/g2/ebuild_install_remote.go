@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/transport"
 )
 
 // Git selectors deliberately do not treat bare directory paths as remote repos.
@@ -50,7 +51,7 @@ type installSourceSnapshot struct {
 // Materialize a read-only source snapshot in a private temporary checkout.
 // Never check out an arbitrary revision expression: the selector is a branch,
 // tag, fully-qualified ref or exact commit hash.
-func checkoutInstallSource(sourceURL, ref string) (root string, snapshot *installSourceSnapshot, cleanup func(), err error) {
+func checkoutInstallSource(sourceURL, ref string, auth ...transport.AuthMethod) (root string, snapshot *installSourceSnapshot, cleanup func(), err error) {
 	root, err = os.MkdirTemp("", "g2-install-source-")
 	if err != nil {
 		return "", nil, nil, err
@@ -63,7 +64,12 @@ func checkoutInstallSource(sourceURL, ref string) (root string, snapshot *instal
 			_ = os.RemoveAll(dir)
 		}
 	}()
-	repo, err := git.PlainClone(root, false, &git.CloneOptions{URL: sourceURL, NoCheckout: true, Tags: git.AllTags})
+	cloneOpts := &git.CloneOptions{URL: sourceURL, NoCheckout: true, Tags: git.AllTags}
+	if len(auth) != 0 {
+		cloneOpts.Auth = auth[0]
+		cloneOpts.URL = installAuthenticatedURL(sourceURL, auth[0])
+	}
+	repo, err := git.PlainClone(root, false, cloneOpts)
 	if err != nil {
 		return "", nil, nil, fmt.Errorf("opening source repository: %w", err)
 	}
