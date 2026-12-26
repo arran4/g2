@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 // CatMetadata represents metadata for a category.
@@ -42,7 +43,8 @@ func (s *StraightToStable) MarshalXML(e *xml.Encoder, start xml.StartElement) er
 	return e.EncodeElement("", start)
 }
 
-// MetadataComments represents a list of XML comments.
+// MetadataComments represents direct child XML comments in document order.
+// The conventional single space on each side of a comment is not part of its text.
 type MetadataComments []string
 
 // MarshalXML implements the xml.Marshaler interface to emit XML comments.
@@ -70,6 +72,80 @@ type PkgMetadata struct {
 	StraightToStable   *StraightToStable   `xml:"straight-to-stable"`
 	Use                []Use               `xml:"use"`
 	Upstream           *Upstream           `xml:"upstream"`
+}
+
+// UnmarshalXML decodes the normal fields and retains the individual package comments.
+func (p *PkgMetadata) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	type PkgMetadataFields PkgMetadata
+	data := struct {
+		*PkgMetadataFields
+		InnerXML string `xml:",innerxml"`
+	}{PkgMetadataFields: (*PkgMetadataFields)(p)}
+	if err := d.DecodeElement(&data, &start); err != nil {
+		return err
+	}
+	comments, err := parseMetadataComments(d, data.InnerXML)
+	if err != nil {
+		return err
+	}
+	p.XMLName = start.Name
+	p.Comments = comments
+	return nil
+}
+
+// UnmarshalXML decodes the normal fields and retains the individual category comments.
+func (c *CatMetadata) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	type CatMetadataFields CatMetadata
+	data := struct {
+		*CatMetadataFields
+		InnerXML string `xml:",innerxml"`
+	}{CatMetadataFields: (*CatMetadataFields)(c)}
+	if err := d.DecodeElement(&data, &start); err != nil {
+		return err
+	}
+	comments, err := parseMetadataComments(d, data.InnerXML)
+	if err != nil {
+		return err
+	}
+	c.XMLName = start.Name
+	c.Comments = comments
+	return nil
+}
+
+// encoding/xml's ",comment" field concatenates comments and loses their boundaries.
+// Decode the inner XML to retain each direct child comment without duplicating nested
+// comments already preserved in inner-XML fields such as LongDescription.Body.
+func parseMetadataComments(source *xml.Decoder, innerXML string) (MetadataComments, error) {
+	d := xml.NewDecoder(strings.NewReader(innerXML))
+	d.Entity = source.Entity
+	d.Strict = source.Strict
+	d.AutoClose = source.AutoClose
+	var comments MetadataComments
+	depth := 0
+	for {
+		token, err := d.Token()
+		if err == io.EOF {
+			return comments, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		switch v := token.(type) {
+		case xml.StartElement:
+			depth++
+		case xml.EndElement:
+			depth--
+		case xml.Comment:
+			if depth == 0 {
+				comment := string(v)
+				// Remove only MarshalXML's conventional padding; preserve other whitespace.
+				if len(comment) >= 2 && comment[0] == ' ' && comment[len(comment)-1] == ' ' {
+					comment = comment[1 : len(comment)-1]
+				}
+				comments = append(comments, comment)
+			}
+		}
+	}
 }
 
 func (p *PkgMetadata) String() string {

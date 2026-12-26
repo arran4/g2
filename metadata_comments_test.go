@@ -2,6 +2,7 @@ package g2
 
 import (
 	"encoding/xml"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -45,5 +46,48 @@ func TestMetadataComments_MarshalXML(t *testing.T) {
 
 	if strings.TrimSpace(string(b)) != strings.TrimSpace(expectedCat) {
 		t.Errorf("Mismatch in CatMetadata Comments serialization.\nGot:\n%s\nWant:\n%s", string(b), expectedCat)
+	}
+}
+
+func TestMetadataComments_ParseAndRoundTrip(t *testing.T) {
+	for _, root := range []string{"pkgmetadata", "catmetadata"} {
+		t.Run(root, func(t *testing.T) {
+			input := []byte(`<?xml version="1.0"?>
+<!-- outside metadata -->
+<` + root + `>
+	<!-- maintainer-needed -->
+	<longdescription>Text <!-- nested note --> <pkg>app-misc/example</pkg></longdescription>
+	<!--  preserve  internal spaces  -->
+	<!--first line
+second line-->
+	<!---->
+</` + root + `>
+<!-- outside metadata -->`)
+			want := MetadataComments{"maintainer-needed", " preserve  internal spaces ", "first line\nsecond line", ""}
+			for i := 0; i < 3; i++ {
+				parsed, err := ParseMetadataBytes(input)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var comments MetadataComments
+				var description []LongDescription
+				switch md := parsed.(type) {
+				case *PkgMetadata:
+					comments, description = md.Comments, md.LongDescription
+				case *CatMetadata:
+					comments, description = md.Comments, md.LongDescription
+				}
+				if !slices.Equal(comments, want) {
+					t.Fatalf("pass %d: comments = %#v, want %#v", i, comments, want)
+				}
+				if len(description) != 1 || description[0].Body != "Text <!-- nested note --> <pkg>app-misc/example</pkg>" {
+					t.Fatalf("pass %d: nested description changed: %#v", i, description)
+				}
+				input, err = xml.MarshalIndent(parsed, "", "	")
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
 	}
 }

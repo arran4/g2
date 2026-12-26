@@ -10,7 +10,7 @@ test: PkgMetadata with Comments serialization
 	</maintainer>
 </pkgmetadata>
 -- expected.xml --
-<pkgmetadata>
+<pkgmetadata><!-- maintainer-needed -->
 	<maintainer type="person">
 		<email>exampledev@gentoo.org</email>
 		<description>Primary maintainer</description>
