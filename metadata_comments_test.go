@@ -64,7 +64,7 @@ second line-->
 </` + root + `>
 <!-- outside metadata -->`)
 			want := MetadataComments{"maintainer-needed", " preserve  internal spaces ", "first line\nsecond line", ""}
-			for i := 0; i < 3; i++ {
+			for i := range 3 {
 				parsed, err := ParseMetadataBytes(input)
 				if err != nil {
 					t.Fatal(err)
