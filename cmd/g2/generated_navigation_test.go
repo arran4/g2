@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -36,12 +37,11 @@ func TestGeneratedSampleNavigation(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				f, err := os.Open(filename)
+				payload, err := os.ReadFile(filename)
 				if err != nil {
 					return err
 				}
-				defer f.Close()
-				document, err := html.Parse(f)
+				document, err := html.Parse(bytes.NewReader(payload))
 				if err != nil {
 					return err
 				}
