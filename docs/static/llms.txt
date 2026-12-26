@@ -15,6 +15,7 @@
 - [Use G2 with AI agents](https://arran4.github.io/g2/agents/)
 - [Troubleshooting and verification](https://arran4.github.io/g2/troubleshooting/)
 - [Command reference](https://arran4.github.io/g2/reference/)
+- [Go package and API reference (pkg.go.dev)](https://pkg.go.dev/github.com/arran4/g2)
 - [Generated overlay sample homepage](https://arran4.github.io/g2/demo/)
 - [Sample search page](https://arran4.github.io/g2/demo/search/)
 
