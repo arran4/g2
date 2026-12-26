@@ -1,39 +1,77 @@
 # g2
 
-A comprehensive, multifaceted command-line toolkit for Gentoo Linux overlays and package management.
+G2 is a command-line toolkit for preparing and maintaining Gentoo software repositories (overlays). Use it to inspect ebuilds without sourcing them, reconcile Manifests, check package metadata, compute revisions, generate repository caches and make a searchable overlay website.
 
-## Project overview
+## When to use G2
 
-`g2` is a powerful suite of tools built to assist developers and maintainers in working with Gentoo packages, overlays, and metadata efficiently.
-Designed initially for personal use, it has evolved into a robust project capable of generating static HTML sites representing repository dashboards, indexing packages for rapid client-side search, managing Manifests and checksums automatically, and applying linting checks to ensure code quality within the ebuild ecosystem.
+G2 is for Gentoo overlay maintainers, package authors and CI jobs, including many jobs on non-Gentoo systems. It complements [Portage](https://wiki.gentoo.org/wiki/Portage) and [pkgcheck](https://github.com/pkgcore/pkgcheck). Portage is still the authority for actually building and installing packages; static analysis cannot prove that a package builds on every profile.
 
-It streamlines workflows by automating repetitive repository administration tasks—like dependency resolution, `pkg_desc_index` generation, and USE flag documentation parsing.
-
-## Useful links
-
-* Repository: https://github.com/arran4/g2
-* Go package docs: https://pkg.go.dev/github.com/arran4/g2
+| Goal | Start with |
+|---|---|
+| Inspect an ebuild | `g2 ebuild explain`, `g2 ebuild query` |
+| Check an overlay | `g2 lint repo .`, `g2 manifest verify .` |
+| Plan a scoped ebuild installation | `g2 ebuild install --dry-run` |
+| Generate a searchable overlay website | `g2 overlay site generate` |
 
 ## Installation
 
-Building from source requires Go 1.26 or later. Published release binaries do not require a Go installation.
+- Gentoo users who already enabled Arran's overlay can check availability and install `sudo emerge -av app-admin/g2-bin`.
+- Download the archive or supported native package for your architecture from [G2 releases](https://github.com/arran4/g2/releases). Verify the release checksums and place the executable in your PATH. Release binaries do not require Go.
+- To build from source, use Go 1.26 or later:
 
-```bash
+```sh
 go install github.com/arran4/g2/cmd/g2@latest
+g2 help
 ```
+
+Most command groups provide `--help`. Prefer flags before positional arguments unless the command supports them elsewhere.
 
 ## Quick start
 
-Generate a local static site for your overlay:
-```bash
-g2 overlay site generate -out my_site_dir .
-g2 site serve -port 8080 .
+Try the small public test overlay without root privileges, without registering it in Portage and without changing your system:
+
+```sh
+git clone --depth 1 https://github.com/arran4/g2.git
+cd g2
+g2 ebuild query test-repo/app-test/masked-pkg/masked-pkg-1.0.ebuild --key DESCRIPTION
+g2 versions bump 1.2.3 patch
+g2 ebuild next-revision test-repo/app-test/masked-pkg 1.0
 ```
 
-Verify ebuild Manifests:
-```bash
+Actual expected output, one line per G2 command:
+
+```text
+A test package
+1.2.4
+1.0-r1
+```
+
+These commands inspect the ebuild or calculate a version/revision; they do not install or modify a package.
+
+Generate a local example site:
+
+```sh
+g2 overlay site generate --out "$PWD/sample-site" test-repo
+python3 -m http.server --bind 127.0.0.1 --directory sample-site 8080
+```
+
+Open <http://127.0.0.1:8080/> to view the generated repository and search. Stop the server with Ctrl-C. The small fixture is not intended as a production overlay; some deeper generated links have known limitations ([#682](https://github.com/arran4/g2/issues/682)).
+
+From the root of your own overlay, start with read-only checks:
+
+```sh
+g2 lint repo .
 g2 manifest verify .
 ```
+
+Inspect failures and missing data rather than suppressing them. Cache and eclass analysis may need configured masters and explicit Portage evaluation; static CI results are not a native installation test.
+
+## Further documentation
+
+- [User documentation and tutorials](https://arran4.github.io/g2/) (also [Markdown source](docs/content/))
+- [Command reference / man page](doc/g2.1.md)
+- [G2 agent skill](skills/g2/SKILL.md)
+- [Go package documentation](https://pkg.go.dev/github.com/arran4/g2)
 
 ## Modules & Commands
 
@@ -110,7 +148,7 @@ Cleans up unused entries from the `Manifest` file, safely skipping directories c
 **Usage:**
 
 ```bash
-g2 manifest clean [location]
+g2 manifest clean [--repo dir]
 ```
 
 ### `metadata`
@@ -120,7 +158,7 @@ Commands relating to modifying `metadata.xml` files.
 **Usage:**
 
 ```bash
-g2 metadata [flags] [location]
+g2 metadata [flags] [metadata.xml_file]
 ```
 
 **Flags:**
@@ -138,12 +176,12 @@ g2 metadata [flags] [location]
 
 Add a maintainer to `metadata.xml`:
 ```bash
-g2 metadata -maintainer-add "dev@example.com:Developer Name:person" .
+g2 metadata -maintainer-add "dev@example.com:Developer Name:person" metadata.xml
 ```
 
 Add a USE flag description:
 ```bash
-g2 metadata -use-add "custom-flag:Enables a custom feature" .
+g2 metadata -use-add "custom-flag:Enables a custom feature" metadata.xml
 ```
 
 ### `ebuild`
@@ -166,15 +204,16 @@ g2 ebuild <subcommand>
 * `check <ebuild_file>`: A lightweight structural validator for ebuild files (alias: lint).
 * `deps <ebuild_file>`: Extract and format dependency fields.
 * `query <ebuild_file> --key <key> [--format lines]`: Query specific fields from a parsed ebuild.
+* `delete [--repo dir] <ebuild_file | atom>...`: Remove a recipe or exact matching package version; defaults to the current repository, fails on an unmatched target. Use a precise version and inspect the diff. An unversioned atom can remove all versions.
 * `check-exists <ebuildDir> <version>`: Determine if any revision of a given version exists, returning exit code 0 if found and 1 if not.
 * `next-revision [--inspect <new_ebuild_file>] <ebuildDir> <version>`: Generate the next revision name and optionally inspect contents for changes (preserving Bash heredocs and quoted strings).
 * `upsert --dir <ebuildDir> --package <pkgName> [--version <version>] [--ignore-comments] [--overwrite] [--overwrite-if-invalid] [new_version|bump_type] [filename|-]`: Safely create, reuse, bump, repair, or overwrite an ebuild revision.
 * `deduplicate [--dry-run] [--format text|json] [--mode ci|strict] [--master-repo name=path,...] [--repos-conf path] [--use-portage] [targets...]`: Safely deduplicate superseded ebuilds, obsolete Manifest entries, and stale cache entries, deferring packages with uncertain retained sources without deleting files.
-* `install [--from <source>] [--to <destination>] [--repo <dir>] [--file <source[=AUX-path]>] [--include-live] [--mode apply|commit|push] [--git-backend go-git|git] [--message <text>] [--to-remote <remote>] [--to-base <branch>] [--to-expected-base <sha>] [--atom <cat/pkg>] [--category <cat>] [--manifest <path>] [--metadata <path>] [--verify-content none|new|all] [--overwrite] [--overwrite-if-invalid] [--cache-mode ci|strict|none] [--resolve-eclasses] [--master-repo name=path,...] [--repos-conf path] [--no-repo-discovery] [--use-portage] [--dry-run] [--format text|json] <ebuild_file | - <ebuild_filename>>`: Transactionally validate, select a safe revision, reconcile package `Manifest`, update optional package `metadata.xml`, and update package-scoped `md5-cache`.
+* `install [--from <source>] [--to <destination>] [--repo <dir>] [--file <source[=AUX-path]>] [--include-live] [--mode apply|commit|push] [--git-backend go-git|git] [--message <text>] [--to-remote <remote>] [--to-base <branch>] [--to-expected-base <sha>] [--atom <cat/pkg>] [--category <cat>] [--manifest <path>] [--metadata <path>] [--verify-content none|new|all] [--overwrite] [--overwrite-if-invalid] [--cache-mode ci|strict|none] [--resolve-eclasses] [--master-repo name=path,...] [--repos-conf path] [--no-repo-discovery] [--use-portage] [--dry-run] [--format text|json] [ebuild_file | - <ebuild_filename> | package_atom]`: Transactionally validate, select a safe revision, reconcile package `Manifest`, update optional package `metadata.xml`, and update package-scoped `md5-cache`.
 
 #### `ebuild install` sources, destinations and compatibility
 
-Choose a source file, stdin, or a local overlay. A destination may be a
+Choose a source ebuild file, stdin, a package directory, or a local overlay. A destination may be a
 directory or configured repository (default: current directory; legacy `--repo`
 also works). Use `file:./foo-1.ebuild`, `dir:./overlay`, or
 `repo:repo-name` to disambiguate a name that matches both a directory and a
@@ -184,6 +223,8 @@ configuration; otherwise the local configuration is consulted unless
 
 ```bash
 g2 ebuild install --from ./example-1.2.ebuild --to repo:local-overlay --atom app-misc/example --file example.conf
+g2 ebuild install --from ./other-overlay/app-misc/example --to repo:local-overlay
+g2 ebuild install --from ./other-overlay/app-misc/example --to repo:local-overlay '=app-misc/example-1.2'
 g2 ebuild install --from dir:./other-overlay --to dir:./local-overlay '=app-misc/example-1.2'
 g2 ebuild install --from repo:gentoo --to ./local-overlay --dry-run app-misc/example
 ```
@@ -194,8 +235,10 @@ Explicit `--manifest` and `--metadata` take precedence; a missing implicit
 sidecar is fine. Stdin and a bare filename do not discover siblings.
 `--file path[=relative/path]` adds a regular file under the destination package's
 `files/` directory, defaulting to its basename; it can be repeated.
-A repository source requires one positional package atom and selects the highest
-matching version, excluding live PV=9999 unless explicitly requested with an
+A repository source requires one positional package atom. A directory containing
+ebuilds is a package directory: its category and package name are inferred from
+the path, and an optional positional atom selects a version of that same package.
+Both select the highest matching version, excluding live PV=9999 unless explicitly requested with an
 exact atom or `--include-live`. Its package-local `files/` tree is transferred
 with relative paths preserved; conflicting AUX files fail before mutation.
 Version constraints, not slots, USE requirements or repo qualifiers, are accepted.
@@ -215,7 +258,7 @@ signed commits). The guarded push implementation uses Go Git's expected-remote-r
 check and normal fast-forward validation; native Git push is not yet enabled.
 
 * `g2 ebuild install` is now **package-scoped by default**: it validates the candidate ebuild, `--manifest`, and `--metadata` in memory before touching destination files, propagates Manifest/validation errors strictly, and no longer runs repository-wide `use discover`, `pkg_desc_index`, or whole-repo `cache generate` implicitly.
-* Existing callers that previously relied on whole-repo side effects should run `g2 use discover <repo>`, `g2 pkg-desc-index generate <repo>`, and `g2 cache generate <repo>` explicitly after package installation.
+* Existing callers that previously relied on whole-repo side effects should run `g2 use discover --repo <repo>`, `g2 pkg-desc-index generate --repo <repo>`, and `g2 cache generate --repo <repo>` explicitly after package installation.
 * `--verify-content=none` (default) trusts valid existing Manifest entries and `--manifest <path>` facts with zero remote verification requests, while still enforcing structural Manifest validation and static ebuild validation.
 * Portage evaluation is opt-in via `--use-portage`. On mid-apply write failures, `g2` stops immediately, exits non-zero, and reports completed/failed/pending mutations without automatic rollback (use `git status` / `git checkout` / `git clean` to recover).
 
@@ -369,21 +412,22 @@ g2 use <subcommand>
 
 **Subcommands:**
 
-* `discover [location]`: Discover USE flags from ebuilds and `metadata.xml` to regenerate `use.desc`, `use.local.desc`, and `metadata.xml`.
-* `desc-add <name> <description>`: Add a USE flag description to `use.desc`.
-* `desc-remove <name>`: Remove a USE flag description from `use.desc`.
-* `desc-edit <name> <description>`: Edit a USE flag description in `use.desc`.
+* `discover [--repo dir]`: Discover USE flags from ebuilds and `metadata.xml` to regenerate `use.desc`, `use.local.desc`, and `metadata.xml`.
+* `desc-add --flag name --desc description`: Add a USE flag description to `use.desc`.
+* `desc-remove --flag name`: Remove a USE flag description from `use.desc`.
+* `desc-edit --flag name --desc description`: Edit a USE flag description in `use.desc`.
 * `desc-list`: List all USE flag descriptions from `use.desc`.
-* `local-desc-add <pkg> <name> <description>`: Add a USE local flag description to `use.local.desc`.
-* `local-desc-remove <pkg> <name>`: Remove a USE local flag description from `use.local.desc`.
-* `local-desc-edit <pkg> <name> <description>`: Edit a USE local flag description in `use.local.desc`.
+* `local-desc-add --pkg atom --flag name --desc description`: Add a USE local flag description to `use.local.desc`.
+* `local-desc-remove --pkg atom --flag name`: Remove a USE local flag description from `use.local.desc`.
+* `local-desc-edit --pkg atom --flag name --desc description`: Edit a USE local flag description in `use.local.desc`.
 * `local-desc-list`: List all USE local flag descriptions from `use.local.desc`.
+* `expand-desc-add` / `expand-desc-edit` / `expand-desc-remove` / `expand-desc-list`: Manage USE_EXPAND description files. See [the manual](doc/g2.1.md#use) for required file, flag and description options.
 
 **Example Usage:**
 
 Discover and populate USE flags automatically:
 ```bash
-g2 use discover .
+g2 use discover --repo .
 ```
 
 List all local USE descriptions:
@@ -407,7 +451,7 @@ g2 cache <subcommand>
 * `generate [target-packages...]`: Generate complete supported cache entries. Optionally specify package atoms to only generate cache for them.
 * `set-method <method>`: Set the cache method in `layout.conf`.
 * `list-methods`: List available cache methods.
-* `clean [location]`: Clean up unused cache entries.
+* `clean [--repo dir]`: Clean up unused cache entries.
 * `reconcile`: Generate, conservatively clean, then verify cache entries.
 
 `generate`, `verify`, and `reconcile` accept `--mode=ci` (the default) or
@@ -523,7 +567,7 @@ Tools relating to generating and verifying `pkg_desc_index`.
 **Usage:**
 
 ```bash
-g2 pkg-desc-index <subcommand>
+g2 pkg-desc-index <subcommand> [--repo dir]
 ```
 
 **Subcommands:**
@@ -535,7 +579,7 @@ g2 pkg-desc-index <subcommand>
 
 Generate the package description index for the current overlay:
 ```bash
-g2 pkg-desc-index generate .
+g2 pkg-desc-index generate --repo .
 ```
 
 ### `package`
