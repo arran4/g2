@@ -56,8 +56,8 @@ func openInstallGitTransaction(root string, opts installGitOptions) (*installGit
 	if err != nil {
 		return nil, err
 	}
-	if info, err := os.Stat(filepath.Join(root, ".git")); err != nil || !(info.IsDir() || info.Mode().IsRegular()) {
-		return nil, fmt.Errorf("Git installation destination must be an existing checkout root")
+	if info, err := os.Stat(filepath.Join(root, ".git")); err != nil || !info.IsDir() && !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("git installation destination must be an existing checkout root")
 	}
 	// Refuse to continue an ongoing merge, cherry-pick or rebase.
 	// For linked worktrees the native backend handles gitdir indirection.
@@ -83,7 +83,7 @@ func openInstallGitTransaction(root string, opts installGitOptions) (*installGit
 			return nil, fmt.Errorf("commit signing configured; explicitly select --git-backend git")
 		}
 		if err := (&git.CommitOptions{}).Validate(repo); err != nil {
-			return nil, fmt.Errorf("Git commit identity unavailable: %w", err)
+			return nil, fmt.Errorf("git commit identity unavailable: %w", err)
 		}
 		backend = &goInstallGit{repo: repo, worktree: w}
 		// Git metadata should be a regular directory for this backend.
@@ -130,7 +130,7 @@ func openInstallGitTransaction(root string, opts installGitOptions) (*installGit
 		return nil, err
 	}
 	if !strings.HasPrefix(ref, "refs/heads/") {
-		return nil, fmt.Errorf("Git installation requires an attached local branch")
+		return nil, fmt.Errorf("git installation requires an attached local branch")
 	}
 	if opts.expectedBase != "" && opts.expectedBase != sha {
 		return nil, fmt.Errorf("destination HEAD does not equal expected base %s", opts.expectedBase)
@@ -198,7 +198,7 @@ func (t *installGitTransaction) validateStatus(expected map[string]bool, afterSt
 	}
 	for name, s := range status {
 		if s.staged && (!afterStage || !expected[name]) {
-			return fmt.Errorf("Git index contains an unrelated staged change at %s", name)
+			return fmt.Errorf("git index contains an unrelated staged change at %s", name)
 		}
 		if s.worktree && t.scope != "" && t.ownsPath(name) &&
 			!expected[name] {

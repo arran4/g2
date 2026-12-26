@@ -29,14 +29,14 @@ func installGitURL(value string) (string, bool, error) {
 	}
 	u, err := url.Parse(name)
 	if err != nil || u == nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "ssh") || u.RawQuery != "" || u.Fragment != "" {
-		return "", true, fmt.Errorf("Git locations require HTTPS, SSH or git:./local-repository")
+		return "", true, fmt.Errorf("git locations require HTTPS, SSH or git:./local-repository")
 	}
 	if !typed && strings.HasSuffix(u.Path, ".ebuild") {
 		return "", true, fmt.Errorf("direct ebuild URLs are not supported; download the file or select a Git repository")
 	}
 	if u.User != nil {
 		if _, hasPassword := u.User.Password(); hasPassword || u.Scheme == "https" {
-			return "", true, fmt.Errorf("Git location must not contain embedded credentials")
+			return "", true, fmt.Errorf("git location must not contain embedded credentials")
 		}
 	}
 	return name, true, nil
