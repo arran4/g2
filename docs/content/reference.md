@@ -5,7 +5,7 @@ weight: 70
 manual: true
 ---
 
-The manual below is rendered directly from [`doc/g2.1.md`](https://github.com/arran4/g2/blob/main/doc/g2.1.md), the same source used for the command-line man page. Read the help for your installed release if its syntax differs from the current development documentation.
+The manual below is rendered directly from [`doc/g2.1.md`](https://github.com/arran4/g2/blob/main/doc/g2.1.md), the same source used for the command-line man page. Read the help for your installed release if its syntax differs from the current development documentation. For Go callers, see the separate [Go package and API reference](https://pkg.go.dev/github.com/arran4/g2), generated from Go source and documentation comments.
 
 | Task | Command groups |
 |---|---|

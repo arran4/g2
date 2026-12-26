@@ -18,6 +18,7 @@
       {{ range site.RegularPages.ByWeight }}
       <a href="{{ .RelPermalink }}"{{ if eq $.RelPermalink .RelPermalink }} aria-current="page"{{ end }}>{{ .Title }}</a>
       {{ end }}
+      <a href="https://pkg.go.dev/github.com/arran4/g2">Go package API (pkg.go.dev)</a>
     </nav>
     <main id="main">
       {{ block "main" . }}{{ end }}

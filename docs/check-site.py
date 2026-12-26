@@ -40,7 +40,10 @@ assert demo_pages, "No generated overlay HTML"
 for path in pages + demo_pages:
     rel = path.relative_to(root).as_posix()
     url = prefix + (rel.removesuffix("index.html") if rel.endswith("index.html") else rel)
-    for link in Page(path).links:
+    page = Page(path)
+    if path in pages and "https://pkg.go.dev/github.com/arran4/g2" not in page.links:
+        errors.append(f"{rel}: missing Go package API reference link")
+    for link in page.links:
         raw = urlsplit(link)
         if raw.scheme or raw.netloc:
             continue
@@ -56,6 +59,9 @@ for path in pages + demo_pages:
         elif target.fragment and file.suffix == ".html":
             if unquote(target.fragment) not in Page(file).ids:
                 errors.append(f"{rel}: missing fragment: {link}")
+
+if "https://pkg.go.dev/github.com/arran4/g2" not in (root / "llms.txt").read_text():
+    errors.append("llms.txt: missing Go package API reference link")
 
 reference = Page(root / "reference/index.html")
 for command in ("ebuild", "manifest", "lint", "cache", "world", "skill", "versions", "layout-conf"):

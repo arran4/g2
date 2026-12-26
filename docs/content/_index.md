@@ -35,3 +35,5 @@ version or asset from structured data.
 Use [troubleshooting](troubleshooting/) when a result differs from your
 expectations. The [reference](reference/) is the authoritative command and
 flag catalogue; the guides explain the tasks you can accomplish with it.
+
+Using G2 from Go code rather than the CLI? The [Go package and API reference](https://pkg.go.dev/github.com/arran4/g2) on pkg.go.dev covers exported types, functions, methods and Go doc comments. Select a version or browse the module’s packages there. The CLI guides on this site explain how to run G2; the Go reference is for programmatic integration.
