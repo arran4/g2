@@ -40,3 +40,42 @@ g2 world --location /path/to/world-copy query app-misc
 ```
 
 World `add`, `delete`, `enable` and `disable` change that file. `g2 world --location /path/to/world-copy tui` is an interactive terminal application; do not invoke it in unattended scripts. None of these commands actually resolves dependencies or merges packages.
+
+## Practice safely on a copy
+
+Build a tiny independent configuration to see the actual command behavior.
+No root permissions or real Portage installation are needed.
+
+```sh
+work=$(mktemp -d)
+printf '[example-overlay]\nlocation = /tmp/example-overlay\n' > "$work/repos.conf"
+printf 'ACCEPT_KEYWORDS="~amd64"\n' > "$work/make.conf"
+printf 'app-misc/example\n' > "$work/world"
+g2 repos-conf --location "$work/repos.conf" list
+g2 make-conf --location "$work/make.conf" ACCEPT_KEYWORDS
+g2 world --location "$work/world" disable app-misc/example
+cat "$work/world"
+g2 world --location "$work/world" enable app-misc/example
+cat "$work/world"
+```
+
+The repository list reports the `example-overlay` section and location;
+the make-conf query prints `~amd64`. Disabling the selection produces
+`# app-misc/example` in the copy, and enabling restores
+`app-misc/example`. No installed package is removed or installed. The same
+commands pointed at real configuration have real consequences: review a
+copy and verify the target before making host-level changes.
+
+## Interpret mask audit output
+
+| Classification | Meaning for the proposed unmask | Follow-up |
+|---|---|---|
+| Required | Removing it would leave one or more matching versions masked | Read the reported mask source and decide if you still need the exception |
+| Non-matching | No current matching versions found | Check repository/version scope; a future version might match |
+| No-change | It does not change current visibility in the evaluated configuration | Review the evidence before removal |
+| Duplicate/shadowed | Another exception already covers the effect | Remove at most one deliberately, then re-audit |
+| Indeterminate | Incomplete/unsupported inputs prevent a reliable answer | Supply missing repository/profile or inspect manually |
+
+This is an audit, not an automatic removal routine. In production, validate
+your proposed system change with Portage itself. See [repository concepts](../repository-concepts/)
+for where repository policy ends and machine configuration begins.

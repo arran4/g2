@@ -66,3 +66,27 @@ CI mode is not a promise of native correctness. Missing or unavailable data is d
 ## CI action versus native tests
 
 A typical packaging pipeline discovers/downloads a candidate, validates and applies its scoped ebuild/Manifest/cache delta, checks Git differences, then uses native Gentoo builds to exercise the package (including sandbox and permissions). Publication is a separate workflow decision. A repository-only runner cannot replace an actual installation test.
+
+## Choose scope and verify the final change
+
+Which command to choose depends on what changed:
+
+| Change | Appropriate scope |
+|---|---|
+| One recipe or package-local files | Individual ebuild check and package lint/Manifest/cache, then native package test |
+| Shared eclass or master update | Consumers of that eclass or changed metadata, not just the eclass file itself |
+| Repository configuration, global USE, category or profile policy | Repository-level checks, with actual relevant masters and representative native profiles |
+| Git-generated candidate | Candidate exact head and base, then changed-package tests; verify the actual merged head too |
+
+Read a diagnostic before changing policy. Use `g2 lint list --format json` to
+identify rules; source and tag filters narrow investigation, not the definition
+of correctness. If an applicable native build is cancelled before runner
+steps, there is no successful build result; retry or rerun equivalent native
+verification rather than claiming success. If it reports a source error, fix
+the recipe or environment. See the [troubleshooting matrix](../troubleshooting/)
+and the [full disposable lifecycle](../package-lifecycle/) for a working
+package-scoped example.
+
+Release indexes, artifact hashes and publication are separate concerns from
+the check status. Do not publish on the basis of an unreviewed local write or
+an unrelated green workflow.

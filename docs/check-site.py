@@ -8,7 +8,9 @@ root = Path(sys.argv[1]).resolve()
 prefix = "/g2/"
 required = ("index.html", "getting-started/index.html", "maintain-overlays/index.html",
             "quality-and-ci/index.html", "find-packages/index.html", "portage-config/index.html",
-            "agents/index.html", "reference/index.html", "demo/index.html", "style.css", "llms.txt")
+            "agents/index.html", "reference/index.html", "demo/index.html", "style.css", "llms.txt",
+            "repository-concepts/index.html", "package-lifecycle/index.html",
+            "release-sources/index.html", "troubleshooting/index.html")
 for path in required:
     assert (root / path).is_file(), f"Missing output: {path}"
 
@@ -31,11 +33,11 @@ class Page(HTMLParser):
 
 pages = [p for p in root.rglob("*.html") if "demo" not in p.relative_to(root).parts]
 errors = []
-demo_entrypoints = [root / "demo/index.html", root / "demo/search/index.html"]
-# Verify the actual documented demo entry points. The generator's other routes
-# have independent known bugs (G2 #682 / broader #595); never report this as
-# an all-generated-site navigation audit.
-for path in pages + demo_entrypoints:
+demo_pages = sorted((root / "demo").rglob("*.html"))
+assert demo_pages, "No generated overlay HTML"
+# Check the entire generated fixture, not only its declared entry points.
+# This cannot guarantee navigation for every possible overlay.
+for path in pages + demo_pages:
     rel = path.relative_to(root).as_posix()
     url = prefix + (rel.removesuffix("index.html") if rel.endswith("index.html") else rel)
     for link in Page(path).links:
@@ -62,4 +64,4 @@ for command in ("ebuild", "manifest", "lint", "cache", "world", "skill", "versio
 
 if errors:
     raise SystemExit("\n".join(errors))
-print(f"Verified {len(pages)} documentation pages, local links and rendered reference; also checked the two documented demo entry points. Full generator navigation is tracked separately in #682/#595.")
+print(f"Verified {len(pages)} documentation pages and {len(demo_pages)} generated fixture pages, local links, fragments and rendered reference.")
