@@ -21,7 +21,12 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 	repoFlag := fsFlags.String("repo", "", "Legacy target directory (alias for --to)")
 	fromFlag := fsFlags.String("from", "", "Source ebuild file, package directory, local repository (name or directory), or - (stdin); file:, dir:, repo: selectors")
 	toFlag := fsFlags.String("to", "", "Target local repository name or directory (repo: or dir: selector)")
-	modeFlag := fsFlags.String("mode", "apply", "Installation mode (local apply)")
+	modeFlag := fsFlags.String("mode", "apply", "Installation mode (apply, commit, or push)")
+	gitBackend := fsFlags.String("git-backend", "go-git", "Git backend for commit/push (go-git, or explicitly opt in to git for commit)")
+	gitMessage := fsFlags.String("message", "", "Commit message")
+	toRemote := fsFlags.String("to-remote", "origin", "Configured destination remote")
+	toBase := fsFlags.String("to-base", "", "Remote destination branch (default remote default branch)")
+	expectedBase := fsFlags.String("to-expected-base", "", "Expected destination base commit (full SHA)")
 	liveFlag := fsFlags.Bool("include-live", false, "Include live 9999 versions in source selection")
 	var fileFlags installFileFlags
 	fsFlags.Var(&fileFlags, "file", "AUX source path, optionally source=relative-target (repeatable)")
@@ -73,8 +78,16 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 		}
 	}
 
-	if *modeFlag != "apply" {
-		return fmt.Errorf("unsupported installation mode %q; only local apply is supported", *modeFlag)
+	switch *modeFlag {
+	case "apply", "commit", "push":
+	default:
+		return fmt.Errorf("unsupported installation mode %q", *modeFlag)
+	}
+	if *modeFlag == "apply" && (*gitBackend != "go-git" || *gitMessage != "" || *toRemote != "origin" || *toBase != "" || *expectedBase != "") {
+		return fmt.Errorf("git options require explicit --mode commit or push")
+	}
+	if *modeFlag == "commit" && (*toRemote != "origin" || *toBase != "") {
+		return fmt.Errorf("remote selection requires --mode push")
 	}
 	if *repoFlag != "" && *toFlag != "" {
 		return fmt.Errorf("--to and --repo cannot both be supplied")
@@ -180,11 +193,37 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 		DryRun:                  *dryRunFlag,
 		LintFunc:                defaultInstallLintFunc(cacheMode),
 	}
+	var publication *installGitTransaction
+	if *modeFlag != "apply" {
+		publication, err = openInstallGitTransaction(targetRepo.Path, installGitOptions{
+			mode: *modeFlag, backend: *gitBackend, message: *gitMessage, remote: *toRemote, base: *toBase, expectedBase: *expectedBase, dryRun: *dryRunFlag,
+		})
+		if err != nil {
+			return err
+		}
+		opts.BeforeApply = publication.BeforeApply
+	}
 
 	res, installErr := cfg.installEbuildWithFS(wfs, targets, os.Stdin, opts)
 
+	if publication != nil && installErr == nil {
+		installErr = publication.finish(res)
+		if installErr != nil {
+			res.Status = "error"
+			res.Error = installErr.Error()
+		}
+	}
+
 	if *formatFlag == "json" && res != nil {
-		out, mErr := json.MarshalIndent(res, "", "  ")
+		type output struct {
+			*g2.InstallEbuildResult
+			Git *installGitResult `json:"git,omitempty"`
+		}
+		o := output{InstallEbuildResult: res}
+		if publication != nil {
+			o.Git = &publication.result
+		}
+		out, mErr := json.MarshalIndent(o, "", "  ")
 		if mErr != nil {
 			return fmt.Errorf("marshaling install result: %w", mErr)
 		}
@@ -197,6 +236,9 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 		fmt.Printf("%s %s/%s-%s -> %s (validation=%s, manifest=%s, metadata=%s, cache=%s)\n",
 			verb, res.Category, res.Package, res.TargetVersion, res.TargetEbuildPath,
 			res.ValidationStatus, res.ManifestStatus, res.MetadataStatus, res.CacheStatus)
+		if publication != nil {
+			fmt.Printf("  git: %s %s\n", publication.result.State, publication.result.Commit)
+		}
 		for _, r := range res.DeferredReasons {
 			fmt.Printf("  deferred: %s\n", r)
 		}

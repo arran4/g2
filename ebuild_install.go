@@ -84,6 +84,8 @@ type InstallEbuildOptions struct {
 	DryRun                 bool
 	LintFunc               InstallLintFunc
 	ApplyOptions           ApplyOptions
+	// BeforeApply can validate a complete mutation plan before any destination writes.
+	BeforeApply func(category, pkg string, plan []PlannedMutation) error
 }
 
 // InstallEbuildResult captures the complete preflight, reconciliation, cache, and apply outcome.
@@ -1184,6 +1186,11 @@ func InstallEbuild(opts InstallEbuildOptions) (*InstallEbuildResult, error) {
 		})
 	}
 
+	if opts.BeforeApply != nil {
+		if err := opts.BeforeApply(category, pkgName, plan); err != nil {
+			return fail(err)
+		}
+	}
 	if len(plan) == 0 {
 		result.Status = "unchanged"
 		result.ApplyReport = &ApplyReport{DryRun: opts.DryRun}

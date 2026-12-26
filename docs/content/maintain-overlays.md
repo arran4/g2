@@ -31,7 +31,7 @@ g2 ebuild install --to . --atom app-misc/example \
   --from /path/to/example-1.2.0.ebuild --dry-run --format json
 ```
 
-Here the paths and atom are placeholders for your prepared files. `--manifest` and `--metadata` are optional explicit overrides; a source path containing a directory (including `./`) discovers its regular sibling files if present. A bare filename or stdin does not. `--to` accepts a local directory or configured repository; `--repo` remains a compatibility alias. This command does not install the package on the host, commit Git changes, push a branch, or create a PR.
+Here the paths and atom are placeholders for your prepared files. `--manifest` and `--metadata` are optional explicit overrides; a source path containing a directory (including `./`) discovers its regular sibling files if present. A bare filename or stdin does not. `--to` accepts a local directory or configured repository; `--repo` remains a compatibility alias. The default apply mode does not install the package on the host, commit Git changes, push a branch, or create a PR.
 
 To import a package directory or an individual version from another local overlay:
 
@@ -62,6 +62,26 @@ The result reports revision selection, validation, Manifest and cache status, an
 With `--verify-content none` (default), existing valid DIST facts are trusted; missing required entries may still need fetching or fail. `new` verifies incoming content and `all` verifies the target package's retained content too. Keep network access and archive provenance deliberate.
 
 If cache computation cannot be completed, CI mode preserves existing valid cache and reports the deferral. Use strict mode for work that requires authoritative cache data, and supply the masters or native environment it needs. If applying fails part way through, inspect the reported paths and Git diff: there is no automatic multi-file rollback.
+
+### Opt in to a Git commit or push
+
+If you want to commit the actual installation, use an existing Git checkout and
+choose `--mode commit`. To also publish to its configured remote, choose
+`--mode push`.
+
+```sh
+g2 ebuild install --from ./example-1.2.ebuild --to . --atom app-misc/example --mode commit --message 'Install example-1.2'
+g2 ebuild install --from ./other-overlay --to . --mode push --dry-run '=app-misc/example-1.2'
+```
+
+The index and affected package paths must be clean; unrelated unstaged edits are
+preserved. The installer commits only the verified paths. Push requires local
+HEAD to equal the remote's advertised default branch (or `--to-base`); use
+`--to-remote` to select a configured remote and `--to-expected-base` to guard a
+full commit SHA. A dry run never commits or pushes, and a no-op never writes to
+Git. A failed push retains the local commit; no force, reset, or automatic rollback
+occurs. For signed commits opt in to native Git with `--git-backend git` (commit
+only). Remote destination URLs and hosted PRs are not yet supported.
 
 The older `g2 overlay ebuild install` spelling now delegates to the same package-scoped installer. If you relied on its earlier whole-repository side effects, explicitly run the maintenance commands in the relevant sections below.
 

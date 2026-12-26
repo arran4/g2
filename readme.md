@@ -209,7 +209,7 @@ g2 ebuild <subcommand>
 * `next-revision [--inspect <new_ebuild_file>] <ebuildDir> <version>`: Generate the next revision name and optionally inspect contents for changes (preserving Bash heredocs and quoted strings).
 * `upsert --dir <ebuildDir> --package <pkgName> [--version <version>] [--ignore-comments] [--overwrite] [--overwrite-if-invalid] [new_version|bump_type] [filename|-]`: Safely create, reuse, bump, repair, or overwrite an ebuild revision.
 * `deduplicate [--dry-run] [--format text|json] [--mode ci|strict] [--master-repo name=path,...] [--repos-conf path] [--use-portage] [targets...]`: Safely deduplicate superseded ebuilds, obsolete Manifest entries, and stale cache entries, deferring packages with uncertain retained sources without deleting files.
-* `install [--from <source>] [--to <destination>] [--repo <dir>] [--file <source[=AUX-path]>] [--include-live] [--mode apply] [--atom <cat/pkg>] [--category <cat>] [--manifest <path>] [--metadata <path>] [--verify-content none|new|all] [--overwrite] [--overwrite-if-invalid] [--cache-mode ci|strict|none] [--resolve-eclasses] [--master-repo name=path,...] [--repos-conf path] [--no-repo-discovery] [--use-portage] [--dry-run] [--format text|json] [ebuild_file | - <ebuild_filename> | package_atom]`: Transactionally validate, select a safe revision, reconcile package `Manifest`, update optional package `metadata.xml`, and update package-scoped `md5-cache`.
+* `install [--from <source>] [--to <destination>] [--repo <dir>] [--file <source[=AUX-path]>] [--include-live] [--mode apply|commit|push] [--git-backend go-git|git] [--message <text>] [--to-remote <remote>] [--to-base <branch>] [--to-expected-base <sha>] [--atom <cat/pkg>] [--category <cat>] [--manifest <path>] [--metadata <path>] [--verify-content none|new|all] [--overwrite] [--overwrite-if-invalid] [--cache-mode ci|strict|none] [--resolve-eclasses] [--master-repo name=path,...] [--repos-conf path] [--no-repo-discovery] [--use-portage] [--dry-run] [--format text|json] [ebuild_file | - <ebuild_filename> | package_atom]`: Transactionally validate, select a safe revision, reconcile package `Manifest`, update optional package `metadata.xml`, and update package-scoped `md5-cache`.
 
 #### `ebuild install` sources, destinations and compatibility
 
@@ -243,7 +243,19 @@ exact atom or `--include-live`. Its package-local `files/` tree is transferred
 with relative paths preserved; conflicting AUX files fail before mutation.
 Version constraints, not slots, USE requirements or repo qualifiers, are accepted.
 All flag arguments precede the positional ebuild filename or atom.
-Local apply is the default and only mode at present; no Git operations are performed.
+Local apply is the default and performs no Git operations. Explicit
+`--mode commit` commits only the successfully installed package files into an
+existing local checkout; `--mode push` also pushes the exact resulting commit
+to the configured `--to-remote` (default origin) and its advertised default
+branch, or `--to-base`. Push requires the current local HEAD to equal the
+remote destination base; `--to-expected-base SHA` additionally checks an exact
+expected local commit. A dirty index or package working tree prevents writes.
+Unrelated unstaged changes are preserved. No-op installs never commit or push.
+A failed push leaves the local commit available for inspection; no force,
+reset or automatic rollback is performed. The default backend is built-in Go
+Git; `--git-backend git` expressly enables system Git for commit mode (e.g.
+signed commits). The guarded push implementation uses Go Git's expected-remote-ref
+check and normal fast-forward validation; native Git push is not yet enabled.
 
 * `g2 ebuild install` is now **package-scoped by default**: it validates the candidate ebuild, `--manifest`, and `--metadata` in memory before touching destination files, propagates Manifest/validation errors strictly, and no longer runs repository-wide `use discover`, `pkg_desc_index`, or whole-repo `cache generate` implicitly.
 * Existing callers that previously relied on whole-repo side effects should run `g2 use discover --repo <repo>`, `g2 pkg-desc-index generate --repo <repo>`, and `g2 cache generate --repo <repo>` explicitly after package installation.
