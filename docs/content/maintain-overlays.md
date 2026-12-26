@@ -1,0 +1,101 @@
+---
+title: "Maintain an overlay"
+description: "Safely introduce ebuild revisions, manage Manifest checksums, metadata.xml, USE flags and caches."
+weight: 20
+---
+
+## Choose the smallest operation
+
+An **overlay** is a repository of recipes and accompanying metadata, not a directory of installed binaries. Check the root of your working checkout first. For a new empty checkout, `g2 overlay init --overlay-name example-overlay` creates initial repository profile files and attempts to fetch `metadata/layout.conf`; inspect the resulting layout and masters before using it. Do not assume the network fetch succeeded.
+
+### Inspect and choose a revision
+
+From an existing repository root:
+
+```sh
+g2 ebuild explain app-misc/example/example-1.2.0.ebuild
+g2 ebuild next-revision app-misc/example 1.2.0
+```
+
+Gentoo revisions (`-r1`, `-r2`) describe changes to packaging of the same upstream version. A new upstream release keeps its new version. `next-revision --inspect candidate.ebuild` can detect unchanged content; exit 1 with the existing revision in this case is intentional rather than proof an update failed.
+
+### Install a prepared ebuild into the overlay
+
+Use the modern package-scoped installer rather than coordinating a series of partial writes:
+
+```sh
+g2 ebuild install --to . --atom app-misc/example \
+  --manifest /path/to/Manifest --metadata /path/to/metadata.xml \
+  --from /path/to/example-1.2.0.ebuild --dry-run --format json
+```
+
+Here the paths and atom are placeholders for your prepared files. `--manifest` and `--metadata` are optional explicit overrides; a source path containing a directory (including `./`) discovers its regular sibling files if present. A bare filename or stdin does not. `--to` accepts a local directory or configured repository; `--repo` remains a compatibility alias. This command does not install the package on the host, commit Git changes, push a branch, or create a PR.
+
+To import a package directory or an individual version from another local overlay:
+
+```sh
+g2 ebuild install --from ./other-overlay/app-misc/example --to . --dry-run
+g2 ebuild install --from dir:./other-overlay --to . --dry-run '=app-misc/example-1.2.0'
+```
+
+A package directory infers the category and name; an overlay requires a positional atom. Both select the highest matching non-live version unless an exact live version or `--include-live` is requested. The optional atom for a package directory must constrain that same package. Add `--file source[=relative/path]` for an explicit AUX file under the target package's `files/` tree. Existing differing AUX files cause a preflight failure. Use typed `file:`, `dir:` or `repo:` when paths and configured repository names are ambiguous. Only local transfers are implemented; a remote Git or raw HTTP ebuild URL is not a supported source yet.
+
+An example dry-run report (selected fields from a synthetic package with no DIST files):
+
+```json
+{
+  "status": "changed",
+  "action": "create",
+  "target_version": "1.2.0",
+  "validation_status": "passed",
+  "cache_status": "updated",
+  "apply_report": { "dry_run": true, "dirty": false }
+}
+```
+
+This describes a proposed change, not a write: the dry-run leaves the destination untouched.
+
+The result reports revision selection, validation, Manifest and cache status, and deferrals. Review it, then repeat without `--dry-run` to apply. Normal installation verifies or reconciles package-level files before writes, preserves valid existing revisions, and performs no implicit repository-wide generation. `--overwrite` is an explicit same-path replacement policy; avoid it for ordinary releases.
+
+With `--verify-content none` (default), existing valid DIST facts are trusted; missing required entries may still need fetching or fail. `new` verifies incoming content and `all` verifies the target package's retained content too. Keep network access and archive provenance deliberate.
+
+If cache computation cannot be completed, CI mode preserves existing valid cache and reports the deferral. Use strict mode for work that requires authoritative cache data, and supply the masters or native environment it needs. If applying fails part way through, inspect the reported paths and Git diff: there is no automatic multi-file rollback.
+
+The older `g2 overlay ebuild install` spelling now delegates to the same package-scoped installer. If you relied on its earlier whole-repository side effects, explicitly run the maintenance commands in the relevant sections below.
+
+## Verify archives before repair
+
+```sh
+g2 manifest verify app-misc/example
+g2 manifest verify --check content app-misc/example
+```
+
+The first validates required entries, structure, and hash formats without re-downloading already-present DIST entries. The second downloads referenced files and verifies actual sizes/hashes. Neither rewrites a Manifest unless explicitly given write options.
+
+When authoritative sources are known, `g2 manifest verify --fix app-misc/example` can update missing entries. Use `--clean` only once you have checked retained ebuilds and no source resolution is uncertain. Hashes prove downloaded bytes match the recorded bytes, not that the source publisher was authentic.
+
+To supply a known archive URL directly, use `g2 manifest upsert-from-url URL FILENAME PACKAGE_DIRECTORY` (downloads and updates that Manifest).
+
+## Maintain associated files
+
+```sh
+g2 metadata -longdescription "An example package" app-misc/example/metadata.xml
+g2 use discover --repo .
+g2 pkg-desc-index generate --repo .
+g2 cache generate --repo . --discover-masters app-misc/example
+```
+
+These are write operations. Review repository-wide commands separately: USE discovery and `pkg-desc-index generate` cover the repository, whereas the cache example targets one package. G2's `md5-dict` format is stored in `metadata/md5-cache`; do not confuse the ebuild metadata checksum with cryptographic distfile verification.
+
+When cleaning old revisions start with `g2 ebuild deduplicate --dry-run --format json app-misc/example`. Retained unknown sources cause a deferral/failure instead of guessing which entries can safely be deleted. Review the exact deletion plan before applying; don't turn a whole overlay into an implicit retention policy.
+
+## Finish with real validation
+
+```sh
+git status --short
+git diff
+g2 lint package . app-misc/example
+g2 manifest verify app-misc/example
+```
+
+Use native Gentoo package tests before publication when the ebuild, dependencies or ports changed. See [Quality and CI](../quality-and-ci/) for checks on other platforms and [the manual](../reference/) for flags.

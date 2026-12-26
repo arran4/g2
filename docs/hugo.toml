@@ -1,0 +1,14 @@
+baseURL = 'https://arran4.github.io/g2/'
+title = 'G2 — Gentoo overlay tools'
+languageCode = 'en'
+contentDir = 'docs/content'
+layoutDir = 'docs/layouts'
+staticDir = ['docs/static']
+disableKinds = ['taxonomy', 'term', 'RSS']
+
+[markup.goldmark.renderer]
+unsafe = false
+
+[markup.tableOfContents]
+startLevel = 2
+endLevel = 3
