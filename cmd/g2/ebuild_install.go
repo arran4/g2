@@ -19,8 +19,8 @@ import (
 func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 	fsFlags := flag.NewFlagSet("install", flag.ExitOnError)
 	repoFlag := fsFlags.String("repo", "", "Legacy target directory (alias for --to)")
-	fromFlag := fsFlags.String("from", "", "Source ebuild file, local repository or - (stdin)")
-	toFlag := fsFlags.String("to", "", "Target local repository (name or directory)")
+	fromFlag := fsFlags.String("from", "", "Source ebuild file, package directory, local repository (name or directory), or - (stdin); file:, dir:, repo: selectors")
+	toFlag := fsFlags.String("to", "", "Target local repository name or directory (repo: or dir: selector)")
 	modeFlag := fsFlags.String("mode", "apply", "Installation mode (local apply)")
 	liveFlag := fsFlags.Bool("include-live", false, "Include live 9999 versions in source selection")
 	var fileFlags installFileFlags
@@ -113,16 +113,16 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 				}
 				targets = []string{source.Path}
 			} else {
-				if len(targets) != 1 || *atomFlag != "" {
-					return fmt.Errorf("repository source requires exactly one positional package atom")
+				if *atomFlag != "" {
+					return fmt.Errorf("--atom is only supported for file or stdin sources; use a positional package atom for directory sources")
 				}
-				candidate, atom, err := selectLocalInstallCandidate(source.Path, targets[0], *liveFlag)
+				sourceRoot, candidate, atom, err := selectLocalDirectoryInstallCandidate(source, targets, *liveFlag)
 				if err != nil {
 					return err
 				}
 				sourceAtom, targets = atom, []string{candidate}
 				packageDir = filepath.Dir(candidate)
-				srcRoot, err := filepath.Abs(source.Path)
+				srcRoot, err := filepath.Abs(sourceRoot)
 				if err != nil {
 					return err
 				}

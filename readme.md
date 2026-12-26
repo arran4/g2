@@ -170,11 +170,11 @@ g2 ebuild <subcommand>
 * `next-revision [--inspect <new_ebuild_file>] <ebuildDir> <version>`: Generate the next revision name and optionally inspect contents for changes (preserving Bash heredocs and quoted strings).
 * `upsert --dir <ebuildDir> --package <pkgName> [--version <version>] [--ignore-comments] [--overwrite] [--overwrite-if-invalid] [new_version|bump_type] [filename|-]`: Safely create, reuse, bump, repair, or overwrite an ebuild revision.
 * `deduplicate [--dry-run] [--format text|json] [--mode ci|strict] [--master-repo name=path,...] [--repos-conf path] [--use-portage] [targets...]`: Safely deduplicate superseded ebuilds, obsolete Manifest entries, and stale cache entries, deferring packages with uncertain retained sources without deleting files.
-* `install [--from <source>] [--to <destination>] [--repo <dir>] [--file <source[=AUX-path]>] [--include-live] [--mode apply] [--atom <cat/pkg>] [--category <cat>] [--manifest <path>] [--metadata <path>] [--verify-content none|new|all] [--overwrite] [--overwrite-if-invalid] [--cache-mode ci|strict|none] [--resolve-eclasses] [--master-repo name=path,...] [--repos-conf path] [--no-repo-discovery] [--use-portage] [--dry-run] [--format text|json] <ebuild_file | - <ebuild_filename>>`: Transactionally validate, select a safe revision, reconcile package `Manifest`, update optional package `metadata.xml`, and update package-scoped `md5-cache`.
+* `install [--from <source>] [--to <destination>] [--repo <dir>] [--file <source[=AUX-path]>] [--include-live] [--mode apply] [--atom <cat/pkg>] [--category <cat>] [--manifest <path>] [--metadata <path>] [--verify-content none|new|all] [--overwrite] [--overwrite-if-invalid] [--cache-mode ci|strict|none] [--resolve-eclasses] [--master-repo name=path,...] [--repos-conf path] [--no-repo-discovery] [--use-portage] [--dry-run] [--format text|json] [ebuild_file | - <ebuild_filename> | package_atom]`: Transactionally validate, select a safe revision, reconcile package `Manifest`, update optional package `metadata.xml`, and update package-scoped `md5-cache`.
 
 #### `ebuild install` sources, destinations and compatibility
 
-Choose a source file, stdin, or a local overlay. A destination may be a
+Choose a source ebuild file, stdin, a package directory, or a local overlay. A destination may be a
 directory or configured repository (default: current directory; legacy `--repo`
 also works). Use `file:./foo-1.ebuild`, `dir:./overlay`, or
 `repo:repo-name` to disambiguate a name that matches both a directory and a
@@ -184,6 +184,8 @@ configuration; otherwise the local configuration is consulted unless
 
 ```bash
 g2 ebuild install --from ./example-1.2.ebuild --to repo:local-overlay --atom app-misc/example --file example.conf
+g2 ebuild install --from ./other-overlay/app-misc/example --to repo:local-overlay
+g2 ebuild install --from ./other-overlay/app-misc/example --to repo:local-overlay '=app-misc/example-1.2'
 g2 ebuild install --from dir:./other-overlay --to dir:./local-overlay '=app-misc/example-1.2'
 g2 ebuild install --from repo:gentoo --to ./local-overlay --dry-run app-misc/example
 ```
@@ -194,8 +196,10 @@ Explicit `--manifest` and `--metadata` take precedence; a missing implicit
 sidecar is fine. Stdin and a bare filename do not discover siblings.
 `--file path[=relative/path]` adds a regular file under the destination package's
 `files/` directory, defaulting to its basename; it can be repeated.
-A repository source requires one positional package atom and selects the highest
-matching version, excluding live PV=9999 unless explicitly requested with an
+A repository source requires one positional package atom. A directory containing
+ebuilds is a package directory: its category and package name are inferred from
+the path, and an optional positional atom selects a version of that same package.
+Both select the highest matching version, excluding live PV=9999 unless explicitly requested with an
 exact atom or `--include-live`. Its package-local `files/` tree is transferred
 with relative paths preserved; conflicting AUX files fail before mutation.
 Version constraints, not slots, USE requirements or repo qualifiers, are accepted.
