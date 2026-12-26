@@ -40,7 +40,7 @@ g2 ebuild install --from ./other-overlay/app-misc/example --to . --dry-run
 g2 ebuild install --from dir:./other-overlay --to . --dry-run '=app-misc/example-1.2.0'
 ```
 
-A package directory infers the category and name; an overlay requires a positional atom. Both select the highest matching non-live version unless an exact live version or `--include-live` is requested. The optional atom for a package directory must constrain that same package. Add `--file source[=relative/path]` for an explicit AUX file under the target package's `files/` tree. Existing differing AUX files cause a preflight failure. Use typed `file:`, `dir:` or `repo:` when paths and configured repository names are ambiguous. Only local transfers are implemented; a remote Git or raw HTTP ebuild URL is not a supported source yet.
+A package directory infers the category and name; an overlay requires a positional atom. Both select the highest matching non-live version unless an exact live version or `--include-live` is requested. The optional atom for a package directory must constrain that same package. Add `--file source[=relative/path]` for an explicit AUX file under the target package's `files/` tree. Existing differing AUX files cause a preflight failure. Use typed `file:`, `dir:` or `repo:` when paths and configured repository names are ambiguous. Git repository URLs are also supported as sources. A raw HTTP ebuild URL is not a supported source.
 
 An example dry-run report (selected fields from a synthetic package with no DIST files):
 
@@ -62,6 +62,21 @@ The result reports revision selection, validation, Manifest and cache status, an
 With `--verify-content none` (default), existing valid DIST facts are trusted; missing required entries may still need fetching or fail. `new` verifies incoming content and `all` verifies the target package's retained content too. Keep network access and archive provenance deliberate.
 
 If cache computation cannot be completed, CI mode preserves existing valid cache and reports the deferral. Use strict mode for work that requires authoritative cache data, and supply the masters or native environment it needs. If applying fails part way through, inspect the reported paths and Git diff: there is no automatic multi-file rollback.
+
+### Read a pinned Git source
+
+Use a Git repository URL or `git:./local-repository` to read an immutable
+snapshot, without modifying your local checkout:
+
+```sh
+g2 ebuild install --from git:https://example.org/overlay.git --from-ref refs/tags/v1 --to . --dry-run app-misc/example
+```
+
+The default is the source's advertised HEAD; select a branch, tag or exact
+commit SHA with `--from-ref`. Qualify a branch or tag with `refs/heads/` or
+`refs/tags/` when names collide. The source commit is reported and the
+temporary snapshot removed. Embedded credentials are rejected; private HTTPS
+authentication is not yet supported.
 
 ### Opt in to a Git commit or push
 

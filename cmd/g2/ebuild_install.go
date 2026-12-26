@@ -19,7 +19,8 @@ import (
 func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 	fsFlags := flag.NewFlagSet("install", flag.ExitOnError)
 	repoFlag := fsFlags.String("repo", "", "Legacy target directory (alias for --to)")
-	fromFlag := fsFlags.String("from", "", "Source ebuild file, package directory, local repository (name or directory), or - (stdin); file:, dir:, repo: selectors")
+	fromFlag := fsFlags.String("from", "", "Source ebuild file, package directory, local repository (name or directory), Git repository URL or - (stdin); file:, dir:, repo:, git: selectors")
+	fromRef := fsFlags.String("from-ref", "", "Remote source branch, tag or exact commit (default remote HEAD)")
 	toFlag := fsFlags.String("to", "", "Target local repository name or directory (repo: or dir: selector)")
 	modeFlag := fsFlags.String("mode", "apply", "Installation mode (apply, commit, or push)")
 	gitBackend := fsFlags.String("git-backend", "go-git", "Git backend for commit/push (go-git, or explicitly opt in to git for commit)")
@@ -109,16 +110,40 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 	targets := fsFlags.Args()
 	sourceAtom := *atomFlag
 	var packageDir string
+	var sourceSnapshot *installSourceSnapshot
+	if *fromRef != "" && *fromFlag == "" {
+		return fmt.Errorf("--from-ref requires a Git repository source")
+	}
 	if *fromFlag != "" {
 		if *fromFlag == "-" {
+			if *fromRef != "" {
+				return fmt.Errorf("--from-ref requires a Git repository source")
+			}
 			if len(targets) != 1 {
 				return fmt.Errorf("--from - requires an ebuild filename")
 			}
 			targets = append([]string{"-"}, targets...)
 		} else {
-			source, err := loc.resolve(*fromFlag, true, false)
+			remoteURL, remote, err := installGitURL(*fromFlag)
 			if err != nil {
 				return err
+			}
+			var source installLocation
+			if remote {
+				root, snapshot, cleanup, err := checkoutInstallSource(remoteURL, *fromRef)
+				if err != nil {
+					return err
+				}
+				defer cleanup()
+				sourceSnapshot, source = snapshot, installLocation{Path: root}
+			} else {
+				if *fromRef != "" {
+					return fmt.Errorf("--from-ref requires a Git repository source")
+				}
+				source, err = loc.resolve(*fromFlag, true, false)
+				if err != nil {
+					return err
+				}
 			}
 			if source.File {
 				if len(targets) != 0 {
@@ -217,9 +242,10 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 	if *formatFlag == "json" && res != nil {
 		type output struct {
 			*g2.InstallEbuildResult
-			Git *installGitResult `json:"git,omitempty"`
+			Git    *installGitResult      `json:"git,omitempty"`
+			Source *installSourceSnapshot `json:"source,omitempty"`
 		}
-		o := output{InstallEbuildResult: res}
+		o := output{InstallEbuildResult: res, Source: sourceSnapshot}
 		if publication != nil {
 			o.Git = &publication.result
 		}
@@ -236,6 +262,9 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 		fmt.Printf("%s %s/%s-%s -> %s (validation=%s, manifest=%s, metadata=%s, cache=%s)\n",
 			verb, res.Category, res.Package, res.TargetVersion, res.TargetEbuildPath,
 			res.ValidationStatus, res.ManifestStatus, res.MetadataStatus, res.CacheStatus)
+		if sourceSnapshot != nil {
+			fmt.Printf("  source commit: %s\n", sourceSnapshot.Commit)
+		}
 		if publication != nil {
 			fmt.Printf("  git: %s %s\n", publication.result.State, publication.result.Commit)
 		}
