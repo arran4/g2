@@ -84,7 +84,7 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 		return fmt.Errorf("unsupported installation mode %q", *modeFlag)
 	}
 	if *modeFlag == "apply" && (*gitBackend != "go-git" || *gitMessage != "" || *toRemote != "origin" || *toBase != "" || *expectedBase != "") {
-		return fmt.Errorf("Git options require explicit --mode commit or push")
+		return fmt.Errorf("git options require explicit --mode commit or push")
 	}
 	if *modeFlag == "commit" && (*toRemote != "origin" || *toBase != "") {
 		return fmt.Errorf("remote selection requires --mode push")
