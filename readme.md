@@ -249,6 +249,14 @@ an exact commit SHA, branch or tag; use `refs/heads/name` or `refs/tags/name`
 when those names coincide. The default is the advertised remote HEAD.
 The selected commit is reported and the temporary checkout is removed.
 HTTPS URLs must not contain credentials. Explicit `--from-token-env VARIABLE` reads a token already provided in your environment. For hosts other than github.com or gitlab.com, also pass `--from-token-user USER`.
+Use `--from git-cli:https://example.org/overlay.git` (or
+`git-cli:./local-repository.git`) to explicitly use native Git for the source
+snapshot. This requires Git on PATH and uses the caller's Git configuration,
+credential helpers and SSH agent; the token flags above are for Go Git only.
+Selecting the backend never falls back to the other backend. Go Git's local file transport may itself require native Git. Source selection does not
+change the destination backend. Native remote destination publication is not
+supported: use `git:` for the destination, or select a local directory and
+`--mode commit --git-backend git` for a native commit.
 All flag arguments precede the positional ebuild filename or atom.
 Local apply is the default and has no destination Git effects. Explicit
 `--mode commit` commits only the successfully installed package files into an

@@ -20,7 +20,7 @@ import (
 func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 	fsFlags := flag.NewFlagSet("install", flag.ExitOnError)
 	repoFlag := fsFlags.String("repo", "", "Legacy target directory (alias for --to)")
-	fromFlag := fsFlags.String("from", "", "Source ebuild file, package directory, local repository (name or directory), Git repository URL or - (stdin); file:, dir:, repo:, git: selectors")
+	fromFlag := fsFlags.String("from", "", "Source ebuild file, package directory, local repository (name or directory), Git repository URL or - (stdin); file:, dir:, repo:, git:, git-cli: selectors")
 	fromRef := fsFlags.String("from-ref", "", "Remote source branch, tag or exact commit (default remote HEAD)")
 	toFlag := fsFlags.String("to", "", "Target local repository name or directory, or Git repository URL (repo:, dir:, git: selectors)")
 	modeFlag := fsFlags.String("mode", "apply", "Installation mode (apply for local, pr for supported remote; commit or push explicit)")
@@ -106,6 +106,9 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 	destinationURL, remoteDestination, err := installGitURL(dest)
 	if err != nil {
 		return err
+	}
+	if strings.HasPrefix(dest, "git-cli:") {
+		return fmt.Errorf("git-cli: is supported for sources only; guarded remote destinations require git: (go-git). For a native local commit, select a directory with --mode commit --git-backend git")
 	}
 	var modeExplicit bool
 	fsFlags.Visit(func(f *flag.Flag) {
@@ -193,15 +196,25 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 				if remoteDestination && sameInstallGitLocation(remoteURL, destinationURL) {
 					return fmt.Errorf("source and destination repositories must differ")
 				}
-				token, err := readInstallToken(*fromTokenEnv, os.LookupEnv)
-				if err != nil {
-					return err
+				var root string
+				var snapshot *installSourceSnapshot
+				var cleanup func()
+				if strings.HasPrefix(*fromFlag, "git-cli:") {
+					if *fromTokenEnv != "" || *fromTokenUser != "" {
+						return fmt.Errorf("git-cli: sources use native Git credentials; --from-token-env and --from-token-user require git:")
+					}
+					root, snapshot, cleanup, err = checkoutNativeInstallSource(remoteURL, *fromRef, nativeInstallSourceRunner(os.Environ()))
+				} else {
+					token, tokenErr := readInstallToken(*fromTokenEnv, os.LookupEnv)
+					if tokenErr != nil {
+						return tokenErr
+					}
+					auth, authErr := installHTTPSAuth(remoteURL, *fromTokenUser, token)
+					if authErr != nil {
+						return authErr
+					}
+					root, snapshot, cleanup, err = checkoutInstallSource(remoteURL, *fromRef, auth)
 				}
-				auth, err := installHTTPSAuth(remoteURL, *fromTokenUser, token)
-				if err != nil {
-					return err
-				}
-				root, snapshot, cleanup, err := checkoutInstallSource(remoteURL, *fromRef, auth)
 				if err != nil {
 					return err
 				}

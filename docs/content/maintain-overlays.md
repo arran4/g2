@@ -77,6 +77,19 @@ commit SHA with `--from-ref`. Qualify a branch or tag with `refs/heads/` or
 `refs/tags/` when names collide. The source commit is reported and the
 temporary snapshot removed. Embedded credentials are rejected. For private HTTPS sources, explicitly name an existing token environment variable with `--from-token-env`; supply `--from-token-user` for a host other than github.com or gitlab.com.
 
+For a source that needs your native Git credential helpers, SSH configuration
+or agent, select `git-cli:` explicitly:
+
+```sh
+g2 ebuild install --from git-cli:https://example.org/overlay.git --from-ref refs/tags/v1 --to . --dry-run app-misc/example
+```
+
+Native Git must be installed; G2 never silently falls back to the other backend. Go Git's local file transport may itself require native Git.
+Use the configured Git credentials rather than the source token flags.
+`git-cli:./local-repository` also reads a private temporary clone, not the
+working tree. The destination backend is unchanged. `--to git-cli:...` is
+currently rejected, because native guarded remote push is not implemented.
+
 ### Opt in to a Git commit or push
 
 If you want to commit the actual installation, use an existing Git checkout and
