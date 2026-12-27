@@ -397,16 +397,17 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 }
 
 func defaultInstallLintFunc(cacheMode g2.InstallCacheMode) g2.InstallLintFunc {
-	return func(repoDir, category, pkgName, pvr string, eb *g2.Ebuild, manifest *g2.Manifest, metadata *g2.PkgMetadata) ([]g2.InstallLintFinding, error) {
+	return func(repoDir, category, pkgName, pvr string, eb *g2.Ebuild, manifest *g2.Manifest, metadata *g2.PkgMetadata, retained g2.ManifestDistOwnership) ([]g2.InstallLintFinding, error) {
 		pv := pvr
 		if eb != nil && eb.Vars != nil && eb.Vars["PV"] != "" {
 			pv = eb.Vars["PV"]
 		}
 		pkgData := g2.PackageData{
-			Name:     pkgName,
-			Category: category,
-			Manifest: manifest,
-			Metadata: metadata,
+			Name:                  pkgName,
+			Category:              category,
+			Manifest:              manifest,
+			Metadata:              metadata,
+			RetainedDistOwnership: retained,
 			Versions: []g2.VersionData{{
 				Version: pv,
 				PVR:     pvr,
