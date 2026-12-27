@@ -212,3 +212,55 @@ func TestNativeRemoteSourceAndTargetIndependent(t *testing.T) {
 		}
 	}
 }
+
+func TestNativePushRejectsNonChild(t *testing.T) {
+	checkout, bare := gitInstallCheckout(t)
+	installRemoteTestIdentity(t)
+	old := gitInstallTest(t, checkout, "rev-parse", "HEAD")
+	installFixtureFile(t, filepath.Join(checkout, "README"), "remote head")
+	gitInstallTest(t, checkout, "commit", "-am", "main advancement")
+	gitInstallTest(t, checkout, "push", "origin", "trunk")
+	base := gitInstallTest(t, checkout, "rev-parse", "HEAD")
+	gitInstallTest(t, checkout, "checkout", "-b", "sibling", old)
+	installFixtureFile(t, filepath.Join(checkout, "README"), "sibling head")
+	gitInstallTest(t, checkout, "commit", "-am", "sibling commit")
+	gitInstallTest(t, checkout, "push", "origin", "sibling")
+	sibling := gitInstallTest(t, checkout, "rev-parse", "HEAD")
+	cloned, err := cloneNativeInstallTarget(bare, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cloned.close()
+	ref, sha, err := cloned.native.RemoteBase("origin", "")
+	if err != nil || sha != base {
+		t.Fatalf("unexpected base %s: %v", sha, err)
+	}
+	if err := cloned.native.Push("origin", ref, base, sibling); err == nil {
+		t.Fatal("native lease must refuse a non-child even at exact remote base")
+	}
+	if got := gitInstallTest(t, bare, "rev-parse", "refs/heads/trunk"); got != base {
+		t.Fatal("remote history rewritten")
+	}
+}
+
+func TestNativeRemoteLiteralStagingPaths(t *testing.T) {
+	_, bare := gitInstallCheckout(t)
+	installRemoteTestIdentity(t)
+	// Inherited caller glob settings must not expand package file paths.
+	t.Setenv("GIT_GLOB_PATHSPECS", "1")
+	cloned, err := cloneNativeInstallTarget(bare, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cloned.close()
+	file := "literal[1].conf"
+	installFixtureFile(t, filepath.Join(cloned.root, file), "target")
+	installFixtureFile(t, filepath.Join(cloned.root, "literal1.conf"), "unrelated")
+	if err := cloned.native.Stage([]string{file}); err != nil {
+		t.Fatal(err)
+	}
+	status, err := cloned.native.Status()
+	if err != nil || !status[file].staged || status["literal1.conf"].staged {
+		t.Fatalf("unexpected native status %v: %v", status, err)
+	}
+}
