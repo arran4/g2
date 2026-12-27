@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	gitClient "github.com/go-git/go-git/v5/plumbing/transport/client"
@@ -13,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/arran4/g2"
@@ -472,6 +474,9 @@ func TestNativeHostedReviewUsesProviderAPIs(t *testing.T) {
 }
 
 func TestNativeReviewRedirectAndEndpointPolicy(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("native Git required")
+	}
 	raw := "https://example.org/group/repo.git"
 	root := t.TempDir()
 	global := filepath.Join(root, "gitconfig")
@@ -512,5 +517,44 @@ func TestNativeReviewCLISelection(t *testing.T) {
 	}
 	if err := cfg.cmdEbuildInstall([]string{"--to", "git-cli:https://github.com/example/overlay.git", "--mode", "pr"}); err == nil || !strings.Contains(err.Error(), "--to-token-env") {
 		t.Fatalf("missing API token accepted: %v", err)
+	}
+}
+
+func TestNativeReviewRefusesActualHTTPSRedirect(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("native Git required")
+	}
+	var entered, redirected atomic.Int32
+	other := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		redirected.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer other.Close()
+	first := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		entered.Add(1)
+		http.Redirect(w, r, other.URL+r.URL.Path, http.StatusFound)
+	}))
+	defer first.Close()
+	root := t.TempDir()
+	raw := first.URL + "/repo.git"
+	global := filepath.Join(root, "gitconfig")
+	ca := filepath.Join(root, "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: first.Certificate().Raw}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	installFixtureFile(t, global, fmt.Sprintf("[http %q]\n followRedirects = true\n", raw))
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_SSL_CAINFO", ca)
+	t.Setenv("NO_PROXY", "127.0.0.1")
+	run, err := nativeInstallReviewRunner(root, raw, nativeInstallSourceRunner(os.Environ()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(root, "ls-remote", "--", raw); err == nil {
+		t.Fatal("redirect unexpectedly succeeded")
+	}
+	if entered.Load() == 0 || redirected.Load() != 0 {
+		t.Fatalf("native redirect guard did not exercise HTTPS correctly: entry %d, redirected %d", entered.Load(), redirected.Load())
 	}
 }
