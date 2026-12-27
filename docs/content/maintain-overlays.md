@@ -87,8 +87,7 @@ g2 ebuild install --from git-cli:https://example.org/overlay.git --from-ref refs
 Native Git must be installed; G2 never silently falls back to the other backend. Go Git's local file transport may itself require native Git.
 Use the configured Git credentials rather than the source token flags.
 `git-cli:./local-repository` also reads a private temporary clone, not the
-working tree. The destination backend is unchanged. `--to git-cli:...` is
-currently rejected, because native guarded remote push is not implemented.
+working tree. The destination backend is unchanged; choose it separately.
 
 ### Opt in to a Git commit or push
 
@@ -107,8 +106,9 @@ HEAD to equal the remote's advertised default branch (or `--to-base`); use
 `--to-remote` to select a configured remote and `--to-expected-base` to guard a
 full commit SHA. A dry run never commits or pushes, and a no-op never writes to
 Git. A failed push retains the local commit; no force, reset, or automatic rollback
-occurs. For signed commits opt in to native Git with `--git-backend git` (commit
-only). A Git URL destination can instead use explicit push or hosted review mode.
+occurs. For signed commits in an existing local checkout opt into native Git
+with `--git-backend git` (commit only). A Git URL destination can instead use
+explicit push or hosted review mode.
 
 ### Push an installation directly to a remote overlay
 
@@ -123,9 +123,28 @@ g2 ebuild install --from ./example-1.2.ebuild --to git:ssh://git@example.org/ove
 An unpinned remote can be re-planned at most twice following a strictly
 non-overlapping branch advancement. Rewritten history, changes to the same
 package or cache, or a supplied expected base stop instead of overwriting a
-concurrent writer. No force is performed. Remote apply or commit alone is
+concurrent writer. No non-fast-forward update is permitted. Remote apply or commit alone is
 rejected because it would discard the result. A remote dry-run performs read
 operations only.
+
+To use native Git for a remote destination, use explicit `git-cli:` and
+`--mode push`:
+
+```sh
+g2 ebuild install --from ./example-1.2.ebuild --to git-cli:ssh://git@example.org/overlay.git --mode push --atom app-misc/example --dry-run
+```
+
+Native Git must be installed; it uses your configured identity, signing and
+credential helpers or SSH agent instead of the destination token flags.
+Temporary clones do not execute local checkout/commit/push hooks. G2 checks
+that the exact package commit is a direct child of the verified remote base,
+then supplies Git an exact full-reference lease
+(`--force-with-lease=<full-ref>:<verified-base-SHA>`) solely to compare the
+remote base atomically. The proven direct-parent relationship means no history
+can be rewritten. A changed, rewound or deleted destination head is rejected,
+not recreated or overwritten. The same bounded non-overlapping replan and
+explicit expected-base rules apply. Hosted review requires a `git:` destination;
+native Git review transport is not yet supported.
 
 ### Open a hosted review instead of changing the primary branch
 

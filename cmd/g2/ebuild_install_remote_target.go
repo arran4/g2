@@ -43,8 +43,9 @@ func sameInstallGitLocation(a, b string) bool {
 }
 
 type installRemoteCheckout struct {
-	root string
-	repo *git.Repository
+	root   string
+	repo   *git.Repository
+	native *nativeInstallGit
 }
 
 func cloneInstallTarget(url, branch string, auth transport.AuthMethod) (*installRemoteCheckout, error) {
@@ -71,6 +72,29 @@ func cloneInstallTarget(url, branch string, auth transport.AuthMethod) (*install
 	return &installRemoteCheckout{root: root, repo: repo}, nil
 }
 
+func cloneNativeInstallTarget(url, branch string) (*installRemoteCheckout, error) {
+	root, err := os.MkdirTemp("", "g2-install-target-")
+	if err != nil {
+		return nil, err
+	}
+	g := &nativeInstallGit{root: root, runner: nativeInstallSourceRunner(os.Environ())}
+	args := []string{"clone", "--no-local", "--no-recurse-submodules"}
+	if branch != "" {
+		branch = strings.TrimPrefix(branch, "refs/heads/")
+		if err := plumbing.NewBranchReferenceName(branch).Validate(); err != nil {
+			_ = os.RemoveAll(root)
+			return nil, err
+		}
+		args = append(args, "--branch="+branch)
+	}
+	args = append(args, "--", url, root)
+	if _, err := g.run(args...); err != nil {
+		_ = os.RemoveAll(root)
+		return nil, err
+	}
+	return &installRemoteCheckout{root: root, native: g}, nil
+}
+
 func (c *installRemoteCheckout) close() { _ = os.RemoveAll(c.root) }
 
 // Verify the newly cloned destination is an advancement of the previous base,
@@ -78,6 +102,25 @@ func (c *installRemoteCheckout) close() { _ = os.RemoveAll(c.root) }
 // Check scope rather than only the previous planned filenames: the new commit
 // might have introduced another version or new AUX file.
 func (c *installRemoteCheckout) nonOverlappingAdvance(previous *installGitTransaction) (bool, error) {
+	if c.native != nil {
+		ref, sha, err := c.native.Head()
+		if err != nil || ref != previous.targetRef || sha == previous.headSHA {
+			return false, err
+		}
+		if _, err := c.native.run("merge-base", "--is-ancestor", previous.headSHA, sha); err != nil {
+			return false, nil
+		}
+		out, err := c.native.run("diff", "--name-only", "-z", "--no-renames", previous.headSHA, sha, "--")
+		if err != nil {
+			return false, err
+		}
+		for name := range strings.SplitSeq(string(out), "\x00") {
+			if previous.ownsPath(name) {
+				return false, nil
+			}
+		}
+		return true, nil
+	}
 	head, err := c.repo.Head()
 	if err != nil {
 		return false, err
@@ -130,7 +173,7 @@ func (e *installPushRejected) Unwrap() error { return e.err }
 // An isolated destination has no user working tree to rewrite. Re-clone at
 // most twice for a non-overlapping advancement; all changes are recalculated
 // from the original immutable source bytes. An explicit expected base forbids
-// retries. The guarded push used in every attempt remains non-forcing.
+// retries. Every attempt uses exact base protection and can only fast-forward.
 func installRemoteDestination(url string, opts g2.InstallEbuildOptions, gitOpts installGitOptions) (*g2.InstallEbuildResult, *installGitResult, error) {
 	var previous *installGitTransaction
 	var previousPushError error
@@ -142,7 +185,13 @@ func installRemoteDestination(url string, opts g2.InstallEbuildOptions, gitOpts 
 		if previous != nil {
 			branch = previous.targetRef
 		}
-		c, err := cloneInstallTarget(url, branch, gitOpts.auth)
+		var c *installRemoteCheckout
+		var err error
+		if gitOpts.nativeRemote {
+			c, err = cloneNativeInstallTarget(url, branch)
+		} else {
+			c, err = cloneInstallTarget(url, branch, gitOpts.auth)
+		}
 		if err != nil {
 			return res, gitResult, err
 		}

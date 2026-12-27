@@ -22,7 +22,7 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 	repoFlag := fsFlags.String("repo", "", "Legacy target directory (alias for --to)")
 	fromFlag := fsFlags.String("from", "", "Source ebuild file, package directory, local repository (name or directory), Git repository URL or - (stdin); file:, dir:, repo:, git:, git-cli: selectors")
 	fromRef := fsFlags.String("from-ref", "", "Remote source branch, tag or exact commit (default remote HEAD)")
-	toFlag := fsFlags.String("to", "", "Target local repository name or directory, or Git repository URL (repo:, dir:, git: selectors)")
+	toFlag := fsFlags.String("to", "", "Target local repository name or directory, or Git repository URL (repo:, dir:, git:, git-cli: selectors)")
 	modeFlag := fsFlags.String("mode", "apply", "Installation mode (apply for local, pr for supported remote; commit or push explicit)")
 	fromTokenEnv := fsFlags.String("from-token-env", "", "Existing environment variable containing the source HTTPS token")
 	fromTokenUser := fsFlags.String("from-token-user", "", "Source HTTPS username (default for github.com/gitlab.com)")
@@ -30,7 +30,7 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 	toTokenUser := fsFlags.String("to-token-user", "", "Destination HTTPS username (default for GitHub/GitLab)")
 	toBranch := fsFlags.String("to-branch", "", "New review branch (--mode pr only; default unique generated name)")
 	toProvider := fsFlags.String("to-provider", "", "Review provider (github or gitlab); explicitly select gitlab for self-hosted")
-	gitBackend := fsFlags.String("git-backend", "go-git", "Git backend for commit/push (go-git, or explicitly opt in to git for commit)")
+	gitBackend := fsFlags.String("git-backend", "go-git", "Git backend for commit/push (go-git, or explicitly opt in to git for local commit; git-cli: selects native remote push)")
 	gitMessage := fsFlags.String("message", "", "Commit message")
 	toRemote := fsFlags.String("to-remote", "origin", "Configured destination remote")
 	toBase := fsFlags.String("to-base", "", "Remote destination branch (default remote default branch)")
@@ -107,15 +107,28 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 	if err != nil {
 		return err
 	}
-	if strings.HasPrefix(dest, "git-cli:") {
-		return fmt.Errorf("git-cli: is supported for sources only; guarded remote destinations require git: (go-git). For a native local commit, select a directory with --mode commit --git-backend git")
-	}
-	var modeExplicit bool
+	nativeDestination := strings.HasPrefix(dest, "git-cli:")
+	var modeExplicit, backendExplicit bool
 	fsFlags.Visit(func(f *flag.Flag) {
 		if f.Name == "mode" {
 			modeExplicit = true
 		}
+		if f.Name == "git-backend" {
+			backendExplicit = true
+		}
 	})
+	if nativeDestination {
+		if !modeExplicit || *modeFlag != "push" {
+			return fmt.Errorf("git-cli: destination requires explicit --mode push; hosted review requires the git: selector")
+		}
+		if backendExplicit && *gitBackend != "git" {
+			return fmt.Errorf("git-cli: destination conflicts with --git-backend %s", *gitBackend)
+		}
+		if *toTokenEnv != "" || *toTokenUser != "" {
+			return fmt.Errorf("git-cli: destinations use configured native Git credentials; token flags require the git: selector")
+		}
+		*gitBackend = "git"
+	}
 	if remoteDestination && !modeExplicit {
 		*modeFlag = "pr"
 	}
@@ -160,8 +173,8 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 	}
 	var targetRepo installLocation
 	if remoteDestination {
-		if legacy || (*modeFlag != "push" && *modeFlag != "pr") || *gitBackend != "go-git" || *toRemote != "origin" {
-			return fmt.Errorf("remote destination requires --to, --mode push or pr, default go-git backend and origin")
+		if legacy || (*modeFlag != "push" && *modeFlag != "pr") || (*gitBackend != "go-git" && !nativeDestination) || *toRemote != "origin" {
+			return fmt.Errorf("remote destination requires --to, --mode push or pr, a compatible Git selector and origin")
 		}
 	} else {
 		targetRepo, err = loc.resolve(dest, false, legacy)
@@ -305,6 +318,7 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 	var publication *installGitTransaction
 	gitOpts := installGitOptions{
 		mode: *modeFlag, backend: *gitBackend, message: *gitMessage, remote: *toRemote, base: *toBase, expectedBase: *expectedBase, dryRun: *dryRunFlag, auth: destAuth, review: review, reviewBranch: *toBranch,
+		nativeRemote: nativeDestination,
 	}
 	if *modeFlag != "apply" && !remoteDestination {
 		publication, err = openInstallGitTransaction(targetRepo.Path, gitOpts)

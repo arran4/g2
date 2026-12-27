@@ -32,7 +32,7 @@ type installGitBackend interface {
 
 type installGitOptions struct {
 	mode, backend, remote, base, expectedBase, message string
-	dryRun                                             bool
+	dryRun, nativeRemote                               bool
 	auth                                               transport.AuthMethod
 	review                                             installReviewProvider
 	reviewBranch                                       string
@@ -101,10 +101,13 @@ func openInstallGitTransaction(root string, opts installGitOptions) (*installGit
 			}
 		}
 	case "git":
-		if opts.mode == "push" || opts.mode == "pr" {
-			return nil, fmt.Errorf("push requires the go-git backend for exact remote-base protection")
+		if opts.mode == "pr" || (opts.mode == "push" && !opts.nativeRemote) {
+			return nil, fmt.Errorf("native push requires an explicit git-cli: remote destination; hosted review requires go-git")
 		}
 		native := &nativeInstallGit{root: root}
+		if opts.nativeRemote {
+			native.runner = nativeInstallSourceRunner(os.Environ())
+		}
 		for _, state := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"} {
 			value, err := native.run("rev-parse", "--git-path", state)
 			if err != nil {
@@ -517,9 +520,16 @@ func (g *goInstallGit) CommittedFile(sha, path string) ([]byte, error) {
 	return []byte(data), err
 }
 
-type nativeInstallGit struct{ root string }
+type nativeInstallGit struct {
+	root              string
+	runner            installNativeSourceRun
+	remote, remoteURL string
+}
 
 func (g *nativeInstallGit) run(args ...string) ([]byte, error) {
+	if g.runner != nil {
+		return g.runner(g.root, args...)
+	}
 	cmd := exec.Command("git", args...)
 	cmd.Dir = g.root
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_LITERAL_PATHSPECS=1")
@@ -586,9 +596,101 @@ func (g *nativeInstallGit) ChangedPaths(before, after string) ([]string, error) 
 func (g *nativeInstallGit) CommittedFile(sha, path string) ([]byte, error) {
 	return g.run("show", sha+":"+path)
 }
-func (g *nativeInstallGit) RemoteBase(_, _ string) (string, string, error) {
-	return "", "", fmt.Errorf("native Git backend does not support guarded push yet")
+
+// A native remote must resolve to the same single fetch and push endpoint.
+// Keep any rewritten URL confined to memory (it may include credential data).
+func (g *nativeInstallGit) remoteIdentity(remote string) (string, error) {
+	fetch, err := g.run("remote", "get-url", "--all", remote)
+	if err != nil {
+		return "", err
+	}
+	push, err := g.run("remote", "get-url", "--push", "--all", remote)
+	if err != nil {
+		return "", err
+	}
+	url := strings.TrimSpace(string(fetch))
+	if url == "" || strings.ContainsAny(url, "\r\n") || url != strings.TrimSpace(string(push)) {
+		return "", fmt.Errorf("native guarded push requires one identical fetch and push endpoint")
+	}
+	return url, nil
 }
-func (g *nativeInstallGit) Push(_, _, _, _ string) error {
-	return fmt.Errorf("native Git backend does not support guarded push yet")
+func (g *nativeInstallGit) RemoteBase(remote, branch string) (string, string, error) {
+	url, err := g.remoteIdentity(remote)
+	if err != nil {
+		return "", "", err
+	}
+	out, err := g.run("ls-remote", "--symref", remote, "HEAD", "refs/heads/*")
+	if err != nil {
+		return "", "", err
+	}
+	ref := branch
+	refs := map[string]string{}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		value, name, ok := strings.Cut(line, "\t")
+		if !ok {
+			continue
+		}
+		if name == "HEAD" && strings.HasPrefix(value, "ref: ") && branch == "" {
+			ref = strings.TrimPrefix(value, "ref: ")
+		}
+		if strings.HasPrefix(name, "refs/heads/") && plumbing.IsHash(value) {
+			refs[name] = value
+		}
+	}
+	if ref == "" {
+		return "", "", fmt.Errorf("remote default branch unavailable; specify --to-base")
+	}
+	if !strings.HasPrefix(ref, "refs/heads/") {
+		ref = "refs/heads/" + ref
+	}
+	if err := plumbing.ReferenceName(ref).Validate(); err != nil {
+		return "", "", err
+	}
+	sha, ok := refs[ref]
+	if !ok {
+		return "", "", fmt.Errorf("remote destination branch %s does not exist", ref)
+	}
+	g.remote, g.remoteURL = remote, url
+	return ref, sha, nil
+}
+
+func (g *nativeInstallGit) Push(remote, ref, before, after string) error {
+	if !plumbing.IsHash(before) || !plumbing.IsHash(after) || before == after ||
+		!strings.HasPrefix(ref, "refs/heads/") || plumbing.ReferenceName(ref).Validate() != nil {
+		return fmt.Errorf("native guarded push requires exact distinct SHA values and a full branch ref")
+	}
+	if _, err := g.ChangedPaths(before, after); err != nil {
+		return err
+	}
+	url, err := g.remoteIdentity(remote)
+	if err != nil {
+		return err
+	}
+	if remote != g.remote || url != g.remoteURL {
+		return fmt.Errorf("remote configuration changed since installation preflight")
+	}
+	// The explicit lease is compare-and-swap against the receiver's old
+	// SHA; direct-parent proof above precludes a history rewrite.
+	out, err := g.run("-c", "remote."+remote+".mirror=false", "-c", "push.pushOption=", "push",
+		"--porcelain", "--no-follow-tags", "--recurse-submodules=no",
+		"--force-with-lease="+ref+":"+before, remote, after+":"+ref)
+	if err != nil {
+		return err
+	}
+	updates := 0
+	for line := range strings.SplitSeq(string(out), "\n") {
+		flag, rest, ok := strings.Cut(line, "\t")
+		if !ok {
+			continue
+		}
+		spec, _, ok := strings.Cut(rest, "\t")
+		if !ok || flag != " " || spec != after+":"+ref {
+			return fmt.Errorf("native Git did not report the exact fast-forward update")
+		}
+		updates++
+	}
+	if updates != 1 {
+		return fmt.Errorf("native Git did not report one fast-forward update")
+	}
+	return nil
 }

@@ -10,7 +10,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 )
 
-// Native source selection is independent of the destination backend.
+// Native Git operations in private clones are independent of the other endpoint.
 type installNativeSourceRun func(root string, args ...string) ([]byte, error)
 
 func nativeInstallSourceRunner(env []string) installNativeSourceRun {
@@ -42,7 +42,11 @@ func nativeInstallSourceRunner(env []string) installNativeSourceRun {
 		out, err := cmd.Output()
 		if err != nil {
 			// Git and credential-helper diagnostics may contain credentials.
-			return nil, fmt.Errorf("native git %s failed: %w", args[0], err)
+			operation := args
+			for len(operation) > 2 && operation[0] == "-c" {
+				operation = operation[2:]
+			}
+			return nil, fmt.Errorf("native git %s failed: %w", operation[0], err)
 		}
 		return out, nil
 	}
