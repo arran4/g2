@@ -15,6 +15,9 @@ import (
 // Git selectors deliberately do not treat bare directory paths as remote repos.
 func installGitURL(value string) (string, bool, error) {
 	name, typed := strings.CutPrefix(value, "git:")
+	if native, ok := strings.CutPrefix(value, "git-cli:"); ok {
+		name, typed = native, true
+	}
 	if !typed && !strings.Contains(name, "://") && !strings.HasPrefix(name, "git@") {
 		return "", false, nil
 	}
@@ -30,7 +33,7 @@ func installGitURL(value string) (string, bool, error) {
 	}
 	u, err := url.Parse(name)
 	if err != nil || u == nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "ssh") || u.RawQuery != "" || u.Fragment != "" {
-		return "", true, fmt.Errorf("git locations require HTTPS, SSH or git:./local-repository")
+		return "", true, fmt.Errorf("git locations require HTTPS, SSH or an explicitly selected local repository")
 	}
 	if !typed && strings.HasSuffix(u.Path, ".ebuild") {
 		return "", true, fmt.Errorf("direct ebuild URLs are not supported; download the file or select a Git repository")
@@ -102,15 +105,7 @@ func installSourceRef(repo *git.Repository, ref string) (plumbing.Hash, error) {
 		}
 		return hash, nil
 	}
-	var candidates []plumbing.ReferenceName
-	switch {
-	case strings.HasPrefix(ref, "refs/heads/"):
-		candidates = []plumbing.ReferenceName{plumbing.NewRemoteReferenceName("origin", strings.TrimPrefix(ref, "refs/heads/"))}
-	case strings.HasPrefix(ref, "refs/tags/"):
-		candidates = []plumbing.ReferenceName{plumbing.ReferenceName(ref)}
-	default:
-		candidates = []plumbing.ReferenceName{plumbing.NewRemoteReferenceName("origin", ref), plumbing.NewTagReferenceName(ref)}
-	}
+	candidates := installSourceRefCandidates(ref)
 	var found *plumbing.Hash
 	for _, candidate := range candidates {
 		if err := candidate.Validate(); err != nil {
@@ -135,4 +130,17 @@ func installSourceRef(repo *git.Repository, ref string) (plumbing.Hash, error) {
 		return plumbing.ZeroHash, err
 	}
 	return *found, nil
+}
+
+func installSourceRefCandidates(ref string) []plumbing.ReferenceName {
+	var candidates []plumbing.ReferenceName
+	switch {
+	case strings.HasPrefix(ref, "refs/heads/"):
+		candidates = []plumbing.ReferenceName{plumbing.NewRemoteReferenceName("origin", strings.TrimPrefix(ref, "refs/heads/"))}
+	case strings.HasPrefix(ref, "refs/tags/"):
+		candidates = []plumbing.ReferenceName{plumbing.ReferenceName(ref)}
+	default:
+		candidates = []plumbing.ReferenceName{plumbing.NewRemoteReferenceName("origin", ref), plumbing.NewTagReferenceName(ref)}
+	}
+	return candidates
 }
