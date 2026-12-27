@@ -1,0 +1,15 @@
+Package comments without other fields, including compact standard XML output.
+-- input.xml --
+<pkgmetadata><!-- first --><!-- second --></pkgmetadata>
+-- expected.xml --
+<pkgmetadata>
+	<!-- first -->
+	<!-- second -->
+</pkgmetadata>
+-- expected.comments.json --
+[
+  "first",
+  "second"
+]
+-- expected.compact.xml --
+<pkgmetadata><!-- first --><!-- second --></pkgmetadata>
