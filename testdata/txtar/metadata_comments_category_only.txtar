@@ -1,0 +1,22 @@
+Category with multiple comments, canonical file serialization and rejected invalid comment.
+-- input.xml --
+<catmetadata><!-- first --><!-- second --></catmetadata>
+-- expected.xml --
+<catmetadata>
+	<!-- first -->
+	<!-- second -->
+</catmetadata>
+-- expected.comments.json --
+[
+  "first",
+  "second"
+]
+-- expected.file.xml --
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE catmetadata SYSTEM "http://www.gentoo.org/dtd/metadata.dtd">
+<catmetadata>
+	<!-- first -->
+	<!-- second -->
+</catmetadata>
+-- invalid-comment.txt --
+invalid -- comment

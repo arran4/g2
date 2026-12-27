@@ -4,6 +4,7 @@ test: PkgMetadata with Comments serialization
 <!DOCTYPE pkgmetadata SYSTEM "http://www.gentoo.org/dtd/metadata.dtd">
 <pkgmetadata>
 	<!-- maintainer-needed -->
+	<!-- another comment -->
 	<maintainer type="person">
 		<email>exampledev@gentoo.org</email>
 		<description>Primary maintainer</description>
@@ -12,8 +13,14 @@ test: PkgMetadata with Comments serialization
 -- expected.xml --
 <pkgmetadata>
 	<!-- maintainer-needed -->
+	<!-- another comment -->
 	<maintainer type="person">
 		<email>exampledev@gentoo.org</email>
 		<description>Primary maintainer</description>
 	</maintainer>
 </pkgmetadata>
+-- expected.comments.json --
+[
+  "maintainer-needed",
+  "another comment"
+]
