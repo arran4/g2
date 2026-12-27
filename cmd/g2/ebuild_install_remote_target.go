@@ -12,6 +12,7 @@ import (
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/plumbing/transport"
 )
 
 // Detect equivalent explicit Git endpoints before cloning. Local aliases are
@@ -46,12 +47,12 @@ type installRemoteCheckout struct {
 	repo *git.Repository
 }
 
-func cloneInstallTarget(url, branch string) (*installRemoteCheckout, error) {
+func cloneInstallTarget(url, branch string, auth transport.AuthMethod) (*installRemoteCheckout, error) {
 	root, err := os.MkdirTemp("", "g2-install-target-")
 	if err != nil {
 		return nil, err
 	}
-	opts := &git.CloneOptions{URL: url}
+	opts := &git.CloneOptions{URL: installAuthenticatedURL(url, auth), Auth: auth}
 	if branch != "" {
 		if !strings.HasPrefix(branch, "refs/heads/") {
 			branch = "refs/heads/" + branch
@@ -141,7 +142,7 @@ func installRemoteDestination(url string, opts g2.InstallEbuildOptions, gitOpts 
 		if previous != nil {
 			branch = previous.targetRef
 		}
-		c, err := cloneInstallTarget(url, branch)
+		c, err := cloneInstallTarget(url, branch, gitOpts.auth)
 		if err != nil {
 			return res, gitResult, err
 		}

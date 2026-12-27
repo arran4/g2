@@ -14,6 +14,7 @@ import (
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/plumbing/transport"
 )
 
 type installGitStatus struct{ staged, worktree bool }
@@ -32,6 +33,9 @@ type installGitBackend interface {
 type installGitOptions struct {
 	mode, backend, remote, base, expectedBase, message string
 	dryRun                                             bool
+	auth                                               transport.AuthMethod
+	review                                             installReviewProvider
+	reviewBranch                                       string
 }
 
 type installGitResult struct {
@@ -39,6 +43,8 @@ type installGitResult struct {
 	Commit         string `json:"commit,omitempty"`
 	DestinationRef string `json:"destination_ref,omitempty"`
 	State          string `json:"state"`
+	ReviewBranch   string `json:"review_branch,omitempty"`
+	ReviewURL      string `json:"review_url,omitempty"`
 }
 
 type installGitTransaction struct {
@@ -85,7 +91,7 @@ func openInstallGitTransaction(root string, opts installGitOptions) (*installGit
 		if err := (&git.CommitOptions{}).Validate(repo); err != nil {
 			return nil, fmt.Errorf("git commit identity unavailable: %w", err)
 		}
-		backend = &goInstallGit{repo: repo, worktree: w}
+		backend = &goInstallGit{repo: repo, worktree: w, auth: opts.auth}
 		// Git metadata should be a regular directory for this backend.
 		for _, state := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"} {
 			if _, err := os.Lstat(filepath.Join(root, ".git", state)); err == nil {
@@ -95,7 +101,7 @@ func openInstallGitTransaction(root string, opts installGitOptions) (*installGit
 			}
 		}
 	case "git":
-		if opts.mode == "push" {
+		if opts.mode == "push" || opts.mode == "pr" {
 			return nil, fmt.Errorf("push requires the go-git backend for exact remote-base protection")
 		}
 		native := &nativeInstallGit{root: root}
@@ -136,13 +142,21 @@ func openInstallGitTransaction(root string, opts installGitOptions) (*installGit
 		return nil, fmt.Errorf("destination HEAD does not equal expected base %s", opts.expectedBase)
 	}
 	tx.headRef, tx.headSHA = ref, sha
-	if opts.mode == "push" {
+	if opts.mode == "pr" && opts.review == nil {
+		return nil, fmt.Errorf("missing review provider")
+	}
+	if opts.mode == "push" || opts.mode == "pr" {
 		ref, base, err := backend.RemoteBase(opts.remote, opts.base)
 		if err != nil {
 			return nil, err
 		}
 		if base != sha {
 			return nil, fmt.Errorf("local HEAD is not the current remote destination base; update the checkout before installation")
+		}
+		if opts.mode == "pr" && opts.reviewBranch != "" {
+			if _, err := installReviewBranch(opts.reviewBranch, ref, "", ""); err != nil {
+				return nil, err
+			}
 		}
 		tx.targetRef = ref
 		tx.result.DestinationRef = ref
@@ -302,6 +316,37 @@ func (t *installGitTransaction) finish(result *g2.InstallEbuildResult) error {
 			return fmt.Errorf("commit %s has unexpected contents at %s; refusing push", sha, m.RelPath)
 		}
 	}
+	if t.opts.mode == "pr" {
+		g, ok := t.git.(*goInstallGit)
+		if !ok {
+			return fmt.Errorf("hosted review requires the go-git backend")
+		}
+		branch, err := installReviewBranch(t.opts.reviewBranch, t.targetRef, t.scope, sha)
+		if err != nil {
+			return err
+		}
+		t.result.ReviewBranch = branch
+		t.result.State = "review-branch-pending"
+		// Create (not update) the branch atomically at the verified base. If
+		// a writer already owns that name, the provider must refuse it.
+		if err := t.opts.review.CreateBranch(branch, t.headSHA); err != nil {
+			return fmt.Errorf("creating review branch %s: %w", branch, err)
+		}
+		t.result.State = "review-branch-created"
+		if err := g.pushReview(t.opts.remote, t.targetRef, branch, t.headSHA, sha); err != nil {
+			return fmt.Errorf("review branch %s created, but push failed: %w", branch, err)
+		}
+		t.result.State = "review-branch-pushed"
+		_, currentBase, err := t.git.RemoteBase(t.opts.remote, t.targetRef)
+		if err != nil || currentBase != t.headSHA {
+			return fmt.Errorf("review branch %s pushed, but unable to confirm the unchanged primary base; review not opened", branch)
+		}
+		link, err := t.opts.review.OpenReview(branch, strings.TrimPrefix(t.targetRef, "refs/heads/"), msg)
+		if err != nil {
+			return fmt.Errorf("review branch %s pushed; review creation failed: %w", branch, err)
+		}
+		t.result.ReviewURL, t.result.State = link, "review-opened"
+	}
 	if t.opts.mode == "push" {
 		if err := t.git.Push(t.opts.remote, t.targetRef, t.headSHA, sha); err != nil {
 			return &installPushRejected{commit: sha, err: err}
@@ -316,6 +361,7 @@ type goInstallGit struct {
 	worktree  *git.Worktree
 	remote    *git.Remote
 	remoteURL string
+	auth      transport.AuthMethod
 }
 
 func (g *goInstallGit) Head() (string, string, error) {
@@ -397,7 +443,7 @@ func (g *goInstallGit) RemoteBase(remote, branch string) (string, string, error)
 	if len(r.Config().URLs) != 1 || r.Config().Mirror {
 		return "", "", fmt.Errorf("guarded push requires a single configured remote URL")
 	}
-	refs, err := r.List(&git.ListOptions{Timeout: 30})
+	refs, err := r.List(&git.ListOptions{Timeout: 30, Auth: g.auth})
 	if err != nil {
 		return "", "", err
 	}
@@ -435,7 +481,23 @@ func (g *goInstallGit) Push(remote, ref, before, after string) error {
 	if g.remote == nil || len(current.Config().URLs) != 1 || current.Config().URLs[0] != g.remoteURL || current.Config().Mirror {
 		return fmt.Errorf("remote configuration changed since installation preflight")
 	}
-	return g.remote.Push(&git.PushOptions{RemoteName: remote, RefSpecs: []config.RefSpec{config.RefSpec(after + ":" + ref)}, RequireRemoteRefs: []config.RefSpec{config.RefSpec(before + ":" + ref)}})
+	return g.remote.Push(&git.PushOptions{RemoteName: remote, Auth: g.auth, RefSpecs: []config.RefSpec{config.RefSpec(after + ":" + ref)}, RequireRemoteRefs: []config.RefSpec{config.RefSpec(before + ":" + ref)}})
+}
+
+func (g *goInstallGit) pushReview(remote, baseRef, branch, before, after string) error {
+	current, err := g.repo.Remote(remote)
+	if err != nil {
+		return err
+	}
+	if g.remote == nil || len(current.Config().URLs) != 1 || current.Config().URLs[0] != g.remoteURL || current.Config().Mirror {
+		return fmt.Errorf("remote configuration changed since installation preflight")
+	}
+	ref := "refs/heads/" + branch
+	// Guard the primary branch as well as the newly created review branch;
+	// neither can be silently advanced or rewritten by the operation.
+	return g.remote.Push(&git.PushOptions{RemoteName: remote, Auth: g.auth,
+		RefSpecs:          []config.RefSpec{config.RefSpec(after + ":" + ref)},
+		RequireRemoteRefs: []config.RefSpec{config.RefSpec(before + ":" + baseRef), config.RefSpec(before + ":" + ref)}})
 }
 
 func (g *goInstallGit) CommittedFile(sha, path string) ([]byte, error) {

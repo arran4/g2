@@ -75,8 +75,7 @@ g2 ebuild install --from git:https://example.org/overlay.git --from-ref refs/tag
 The default is the source's advertised HEAD; select a branch, tag or exact
 commit SHA with `--from-ref`. Qualify a branch or tag with `refs/heads/` or
 `refs/tags/` when names collide. The source commit is reported and the
-temporary snapshot removed. Embedded credentials are rejected; private HTTPS
-authentication is not yet supported.
+temporary snapshot removed. Embedded credentials are rejected. For private HTTPS sources, explicitly name an existing token environment variable with `--from-token-env`; supply `--from-token-user` for a host other than github.com or gitlab.com.
 
 ### Opt in to a Git commit or push
 
@@ -96,7 +95,7 @@ HEAD to equal the remote's advertised default branch (or `--to-base`); use
 full commit SHA. A dry run never commits or pushes, and a no-op never writes to
 Git. A failed push retains the local commit; no force, reset, or automatic rollback
 occurs. For signed commits opt in to native Git with `--git-backend git` (commit
-only). A Git URL destination is supported in explicit push mode only; hosted review is not yet supported.
+only). A Git URL destination can instead use explicit push or hosted review mode.
 
 ### Push an installation directly to a remote overlay
 
@@ -114,6 +113,28 @@ package or cache, or a supplied expected base stop instead of overwriting a
 concurrent writer. No force is performed. Remote apply or commit alone is
 rejected because it would discard the result. A remote dry-run performs read
 operations only.
+
+### Open a hosted review instead of changing the primary branch
+
+An authorized GitHub/GitLab HTTPS destination supports pull/merge request mode.
+Credential-bearing Git and review API requests refuse redirects. Choose a canonical repository URL and explicitly name a token already supplied
+through the environment, with Git and review permissions:
+
+```sh
+g2 ebuild install --from ./other-overlay --to https://github.com/example/overlay.git --to-token-env GH_TOKEN --mode pr --dry-run app-misc/example
+```
+
+Repeat without `--dry-run` to create a new branch at the verified base, push
+the exact package commit, then open a review. The destination's primary branch
+is not changed or merged. For GitLab.com the provider is automatically
+recognized; for self-hosted GitLab at a domain root use `--to-provider gitlab`
+and a token for that host. If desired choose a new, absent branch name using
+`--to-branch`; otherwise a unique one is generated. A supported remote URL
+defaults to review mode with an explicitly supplied credential. Generic Git
+remotes require explicit push. Existing local checkout review is not yet
+supported; select its remote HTTPS URL instead. Dry-run and no-op never create
+a review branch. Successful output contains the review URL, and partial failures
+report the created or pushed branch without rolling it back or retrying writes.
 
 The older `g2 overlay ebuild install` spelling now delegates to the same package-scoped installer. If you relied on its earlier whole-repository side effects, explicitly run the maintenance commands in the relevant sections below.
 
