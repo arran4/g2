@@ -19,6 +19,7 @@
 ## Tests
 
 - Keep fixtures small, named, deterministic and readable. Prefer literals, `fstest.MapFS` or txtar; place necessary on-disk fixtures in `testdata/`. Anonymize people and use example domains instead of real email addresses.
+- For serialized, generated or rendered text, prefer txtar input and complete expected-output members over substring assertions. Compare exact content (including whitespace), account only for the fixture format's framing, and show a useful line diff when it differs. Use substring assertions only when substring presence is itself the intended behavior.
 - Keep generated test output in test-owned temporary or git-ignored paths; never commit it. Update golden fixtures only via an explicit update operation.
 - Retain focused real Gentoo/Portage/filesystem integration tests for native semantics, permissions, atomic writes and on-disk layout. Use `t.TempDir()` for OS contracts and `t.Setenv()` for actual environment wiring; do not mutate process globals in parallel tests.
 - Cover every changed side-effect boundary with meaningful positive and negative/failure-injection tests. For migration PRs report baseline/resulting coverage and new scenarios without weakening tests or inflating metrics.

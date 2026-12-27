@@ -1,0 +1,31 @@
+Preserve direct comment boundaries and text; ignore external comments and preserve mixed content.
+-- input.xml --
+<?xml version="1.0"?>
+<!-- outside metadata -->
+<pkgmetadata>
+	<!-- maintainer-needed -->
+	<longdescription>Text <!-- nested note --> <pkg>app-misc/example</pkg></longdescription>
+	<!--  preserve  internal spaces  -->
+	<!--first line
+second line-->
+	<!---->
+</pkgmetadata>
+<!-- outside metadata -->
+-- expected.xml --
+<pkgmetadata>
+	<!-- maintainer-needed -->
+	<!--  preserve  internal spaces  -->
+	<!-- first line
+second line -->
+	<!--  -->
+	<longdescription>Text <!-- nested note --> <pkg>app-misc/example</pkg></longdescription>
+</pkgmetadata>
+-- expected.comments.json --
+[
+  "maintainer-needed",
+  " preserve  internal spaces ",
+  "first line\nsecond line",
+  ""
+]
+-- expected.description.xml --
+Text <!-- nested note --> <pkg>app-misc/example</pkg>
