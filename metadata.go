@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 // CatMetadata represents metadata for a category.
@@ -17,7 +18,7 @@ type CatMetadata struct {
 }
 
 func (c *CatMetadata) String() string {
-	b, err := xml.MarshalIndent(c, "", "\t")
+	b, err := MarshalMetadata(c)
 	if err != nil {
 		return ""
 	}
@@ -42,17 +43,15 @@ func (s *StraightToStable) MarshalXML(e *xml.Encoder, start xml.StartElement) er
 	return e.EncodeElement("", start)
 }
 
-// MetadataComments represents a list of XML comments.
+// MetadataComments represents direct child XML comments in document order.
+// The conventional single space on each side of a comment is not part of its text.
 type MetadataComments []string
 
 // MarshalXML implements the xml.Marshaler interface to emit XML comments.
+// For Gentoo's line-by-line indentation, use MarshalMetadata rather than xml.MarshalIndent;
+// encoding/xml does not indent comment tokens or expose the encoder's indentation settings.
 func (c MetadataComments) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
-	for i, comment := range c {
-		if i > 0 {
-			if err := e.EncodeToken(xml.CharData([]byte("\n\t"))); err != nil {
-				return err
-			}
-		}
+	for _, comment := range c {
 		if err := e.EncodeToken(xml.Comment([]byte(" " + comment + " "))); err != nil {
 			return err
 		}
@@ -72,8 +71,82 @@ type PkgMetadata struct {
 	Upstream           *Upstream           `xml:"upstream"`
 }
 
+// UnmarshalXML decodes the normal fields and retains the individual package comments.
+func (p *PkgMetadata) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	type PkgMetadataFields PkgMetadata
+	data := struct {
+		*PkgMetadataFields
+		InnerXML string `xml:",innerxml"`
+	}{PkgMetadataFields: (*PkgMetadataFields)(p)}
+	if err := d.DecodeElement(&data, &start); err != nil {
+		return err
+	}
+	comments, err := parseMetadataComments(d, data.InnerXML)
+	if err != nil {
+		return err
+	}
+	p.XMLName = start.Name
+	p.Comments = comments
+	return nil
+}
+
+// UnmarshalXML decodes the normal fields and retains the individual category comments.
+func (c *CatMetadata) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	type CatMetadataFields CatMetadata
+	data := struct {
+		*CatMetadataFields
+		InnerXML string `xml:",innerxml"`
+	}{CatMetadataFields: (*CatMetadataFields)(c)}
+	if err := d.DecodeElement(&data, &start); err != nil {
+		return err
+	}
+	comments, err := parseMetadataComments(d, data.InnerXML)
+	if err != nil {
+		return err
+	}
+	c.XMLName = start.Name
+	c.Comments = comments
+	return nil
+}
+
+// encoding/xml's ",comment" field concatenates comments and loses their boundaries.
+// Decode the inner XML to retain each direct child comment without duplicating nested
+// comments already preserved in inner-XML fields such as LongDescription.Body.
+func parseMetadataComments(source *xml.Decoder, innerXML string) (MetadataComments, error) {
+	d := xml.NewDecoder(strings.NewReader(innerXML))
+	d.Entity = source.Entity
+	d.Strict = source.Strict
+	d.AutoClose = source.AutoClose
+	var comments MetadataComments
+	depth := 0
+	for {
+		token, err := d.Token()
+		if err == io.EOF {
+			return comments, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		switch v := token.(type) {
+		case xml.StartElement:
+			depth++
+		case xml.EndElement:
+			depth--
+		case xml.Comment:
+			if depth == 0 {
+				comment := string(v)
+				// Remove only MarshalXML's conventional padding; preserve other whitespace.
+				if len(comment) >= 2 && comment[0] == ' ' && comment[len(comment)-1] == ' ' {
+					comment = comment[1 : len(comment)-1]
+				}
+				comments = append(comments, comment)
+			}
+		}
+	}
+}
+
 func (p *PkgMetadata) String() string {
-	b, err := xml.MarshalIndent(p, "", "\t")
+	b, err := MarshalMetadata(p)
 	if err != nil {
 		return ""
 	}
@@ -255,6 +328,47 @@ func ParseMetadataFromReader(r io.Reader) (any, error) {
 	return nil, fmt.Errorf("unknown metadata type or invalid XML")
 }
 
+// MarshalMetadata returns the canonical tab-indented XML for a package or category
+// without the XML declaration, DOCTYPE or final newline. WriteMetadata includes those.
+// The standard xml.Marshal and xml.MarshalIndent emit the same comments but do not
+// automatically indent them. Nested XML and comment text are left unchanged.
+func MarshalMetadata(data any) ([]byte, error) {
+	b, err := xml.MarshalIndent(data, "", "\t")
+	if err != nil || len(b) == 0 {
+		return b, err
+	}
+
+	// The metadata model emits direct child comments immediately after the root
+	// start tag. Insert layout whitespace only at those token boundaries, keeping
+	// the original encoder output for everything else (including mixed content).
+	d := xml.NewDecoder(bytes.NewReader(b))
+	if _, err := d.Token(); err != nil {
+		return nil, err
+	}
+	pos := int(d.InputOffset())
+	if !bytes.HasPrefix(b[pos:], []byte("<!--")) {
+		return b, nil
+	}
+	var out bytes.Buffer
+	out.Write(b[:pos])
+	for bytes.HasPrefix(b[pos:], []byte("<!--")) {
+		if _, err := d.Token(); err != nil {
+			return nil, err
+		}
+		end := int(d.InputOffset())
+		out.WriteString("\n\t")
+		out.Write(b[pos:end])
+		pos = end
+	}
+	// A comment-only document has no element to cause the standard encoder
+	// to indent the closing tag.
+	if bytes.HasPrefix(b[pos:], []byte("</")) {
+		out.WriteByte('\n')
+	}
+	out.Write(b[pos:])
+	return out.Bytes(), nil
+}
+
 // WriteMetadata writes the metadata to a file with proper headers.
 func WriteMetadata(path string, data any) error {
 	var output []byte
@@ -271,7 +385,7 @@ func WriteMetadata(path string, data any) error {
 	}
 	output = append(output, []byte(docType)...)
 
-	b, err := xml.MarshalIndent(data, "", "\t")
+	b, err := MarshalMetadata(data)
 	if err != nil {
 		return err
 	}
