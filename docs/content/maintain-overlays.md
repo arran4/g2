@@ -96,7 +96,24 @@ HEAD to equal the remote's advertised default branch (or `--to-base`); use
 full commit SHA. A dry run never commits or pushes, and a no-op never writes to
 Git. A failed push retains the local commit; no force, reset, or automatic rollback
 occurs. For signed commits opt in to native Git with `--git-backend git` (commit
-only). Remote destination URLs and hosted PRs are not yet supported.
+only). A Git URL destination is supported in explicit push mode only; hosted review is not yet supported.
+
+### Push an installation directly to a remote overlay
+
+Use an explicit Git URL and `--mode push` to avoid touching an existing checkout.
+Set up a Git commit identity and SSH agent for a private SSH remote. The
+destination is cloned into a temporary checkout; it is removed after the run.
+
+```sh
+g2 ebuild install --from ./example-1.2.ebuild --to git:ssh://git@example.org/overlay.git --mode push --atom app-misc/example --dry-run
+```
+
+An unpinned remote can be re-planned at most twice following a strictly
+non-overlapping branch advancement. Rewritten history, changes to the same
+package or cache, or a supplied expected base stop instead of overwriting a
+concurrent writer. No force is performed. Remote apply or commit alone is
+rejected because it would discard the result. A remote dry-run performs read
+operations only.
 
 The older `g2 overlay ebuild install` spelling now delegates to the same package-scoped installer. If you relied on its earlier whole-repository side effects, explicitly run the maintenance commands in the relevant sections below.
 
