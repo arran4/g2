@@ -1,0 +1,220 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/arran4/g2"
+	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/object"
+)
+
+// Detect equivalent explicit Git endpoints before cloning. Local aliases are
+// resolved through symlinks; URL schemes and users do not change repository
+// identity on the same standard host. Distinct explicit ports remain distinct.
+func sameInstallGitLocation(a, b string) bool {
+	key := func(raw string) string {
+		if filepath.IsAbs(raw) {
+			if canonical, err := filepath.EvalSymlinks(raw); err == nil {
+				raw = canonical
+			}
+			return filepath.Clean(raw)
+		}
+		if strings.HasPrefix(raw, "git@") && !strings.Contains(raw, "://") {
+			raw = "ssh://" + strings.Replace(raw, ":", "/", 1)
+		}
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" {
+			return raw
+		}
+		port := u.Port()
+		if (u.Scheme == "https" && port == "443") || (u.Scheme == "ssh" && port == "22") {
+			port = ""
+		}
+		return strings.ToLower(u.Hostname()) + ":" + port + "/" + strings.TrimSuffix(strings.Trim(u.Path, "/"), ".git")
+	}
+	return key(a) == key(b)
+}
+
+type installRemoteCheckout struct {
+	root string
+	repo *git.Repository
+}
+
+func cloneInstallTarget(url, branch string) (*installRemoteCheckout, error) {
+	root, err := os.MkdirTemp("", "g2-install-target-")
+	if err != nil {
+		return nil, err
+	}
+	opts := &git.CloneOptions{URL: url}
+	if branch != "" {
+		if !strings.HasPrefix(branch, "refs/heads/") {
+			branch = "refs/heads/" + branch
+		}
+		opts.ReferenceName = plumbing.ReferenceName(branch)
+		if err := opts.ReferenceName.Validate(); err != nil {
+			_ = os.RemoveAll(root)
+			return nil, err
+		}
+	}
+	repo, err := git.PlainClone(root, false, opts)
+	if err != nil {
+		_ = os.RemoveAll(root)
+		return nil, fmt.Errorf("opening destination repository: %w", err)
+	}
+	return &installRemoteCheckout{root: root, repo: repo}, nil
+}
+
+func (c *installRemoteCheckout) close() { _ = os.RemoveAll(c.root) }
+
+// Verify the newly cloned destination is an advancement of the previous base,
+// and that no file in the package (including package-specific cache) changed.
+// Check scope rather than only the previous planned filenames: the new commit
+// might have introduced another version or new AUX file.
+func (c *installRemoteCheckout) nonOverlappingAdvance(previous *installGitTransaction) (bool, error) {
+	head, err := c.repo.Head()
+	if err != nil {
+		return false, err
+	}
+	if head.Name().String() != previous.targetRef || head.Hash().String() == previous.headSHA {
+		return false, nil
+	}
+	old, err := c.repo.CommitObject(plumbing.NewHash(previous.headSHA))
+	if err != nil {
+		return false, err
+	}
+	newCommit, err := c.repo.CommitObject(head.Hash())
+	if err != nil {
+		return false, err
+	}
+	ancestor, err := old.IsAncestor(newCommit)
+	if err != nil || !ancestor {
+		return false, err
+	}
+	before, err := old.Tree()
+	if err != nil {
+		return false, err
+	}
+	after, err := newCommit.Tree()
+	if err != nil {
+		return false, err
+	}
+	diff, err := object.DiffTree(before, after)
+	if err != nil {
+		return false, err
+	}
+	for _, d := range diff {
+		if previous.ownsPath(d.From.Name) || previous.ownsPath(d.To.Name) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+type installPushRejected struct {
+	commit string
+	err    error
+}
+
+func (e *installPushRejected) Error() string {
+	return fmt.Sprintf("push rejected; local commit %s preserved: %v", e.commit, e.err)
+}
+func (e *installPushRejected) Unwrap() error { return e.err }
+
+// An isolated destination has no user working tree to rewrite. Re-clone at
+// most twice for a non-overlapping advancement; all changes are recalculated
+// from the original immutable source bytes. An explicit expected base forbids
+// retries. The guarded push used in every attempt remains non-forcing.
+func installRemoteDestination(url string, opts g2.InstallEbuildOptions, gitOpts installGitOptions) (*g2.InstallEbuildResult, *installGitResult, error) {
+	var previous *installGitTransaction
+	var previousPushError error
+	var res *g2.InstallEbuildResult
+	var gitResult *installGitResult
+	beforeApply := opts.BeforeApply
+	for range 3 {
+		branch := gitOpts.base
+		if previous != nil {
+			branch = previous.targetRef
+		}
+		c, err := cloneInstallTarget(url, branch)
+		if err != nil {
+			return res, gitResult, err
+		}
+		defer c.close()
+		if previous != nil {
+			ok, err := c.nonOverlappingAdvance(previous)
+			if err != nil {
+				return res, gitResult, fmt.Errorf("checking remote advancement: %w", err)
+			}
+			if !ok {
+				return res, gitResult, fmt.Errorf("remote base did not advance without overlapping package changes; no retry: %w", previousPushError)
+			}
+		}
+		tx, err := openInstallGitTransaction(c.root, gitOpts)
+		if err != nil {
+			return res, gitResult, err
+		}
+		if previous != nil && tx.targetRef != previous.targetRef {
+			return res, gitResult, fmt.Errorf("remote default branch changed during installation")
+		}
+		opts.RepoDir = c.root
+		opts.BeforeApply = func(category, pkg string, plan []g2.PlannedMutation) error {
+			if err := tx.BeforeApply(category, pkg, plan); err != nil {
+				return err
+			}
+			if beforeApply != nil {
+				return beforeApply(category, pkg, plan)
+			}
+			return nil
+		}
+		res, err = g2.InstallEbuild(opts)
+		if res != nil {
+			if report := res.ApplyReport; report != nil {
+				for i := range report.Completed {
+					report.Completed[i].Path = url + "#" + tx.targetRef + ":" + report.Completed[i].RelPath
+				}
+				for i := range report.Pending {
+					report.Pending[i].Path = url + "#" + tx.targetRef + ":" + report.Pending[i].RelPath
+				}
+				if report.Failed != nil {
+					report.Failed.Path = url + "#" + tx.targetRef + ":" + report.Failed.RelPath
+				}
+				if report.Dirty {
+					report.RecoveryAdvice = "Temporary checkout discarded; remote destination was not modified."
+				}
+			}
+			for _, dest := range []*string{&res.TargetEbuildPath, &res.ExistingEbuildPath} {
+				if *dest != "" {
+					if rel, relErr := filepath.Rel(c.root, *dest); relErr == nil {
+						*dest = url + "#" + tx.targetRef + ":" + filepath.ToSlash(rel)
+					}
+				}
+			}
+		}
+		gitResult = &tx.result
+		if err != nil {
+			return res, gitResult, err
+		}
+		err = tx.finish(res)
+		if err == nil {
+			return res, gitResult, nil
+		}
+		var rejected *installPushRejected
+		if !errors.As(err, &rejected) {
+			return res, gitResult, err
+		}
+		// The local commit existed exclusively in the temporary checkout;
+		// don't imply that it remains accessible after return.
+		gitResult.State = "not-pushed"
+		if gitOpts.expectedBase != "" {
+			return res, gitResult, fmt.Errorf("guarded remote push rejected; explicit expected base forbids retry: %w", rejected.err)
+		}
+		previous, previousPushError = tx, rejected.err
+	}
+	return res, gitResult, fmt.Errorf("remote base changed repeatedly; bounded installation retry limit reached")
+}

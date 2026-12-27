@@ -18,7 +18,7 @@ type CatMetadata struct {
 }
 
 func (c *CatMetadata) String() string {
-	b, err := xml.MarshalIndent(c, "", "\t")
+	b, err := MarshalMetadata(c)
 	if err != nil {
 		return ""
 	}
@@ -48,13 +48,10 @@ func (s *StraightToStable) MarshalXML(e *xml.Encoder, start xml.StartElement) er
 type MetadataComments []string
 
 // MarshalXML implements the xml.Marshaler interface to emit XML comments.
+// For Gentoo's line-by-line indentation, use MarshalMetadata rather than xml.MarshalIndent;
+// encoding/xml does not indent comment tokens or expose the encoder's indentation settings.
 func (c MetadataComments) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
-	for i, comment := range c {
-		if i > 0 {
-			if err := e.EncodeToken(xml.CharData([]byte("\n\t"))); err != nil {
-				return err
-			}
-		}
+	for _, comment := range c {
 		if err := e.EncodeToken(xml.Comment([]byte(" " + comment + " "))); err != nil {
 			return err
 		}
@@ -149,7 +146,7 @@ func parseMetadataComments(source *xml.Decoder, innerXML string) (MetadataCommen
 }
 
 func (p *PkgMetadata) String() string {
-	b, err := xml.MarshalIndent(p, "", "\t")
+	b, err := MarshalMetadata(p)
 	if err != nil {
 		return ""
 	}
@@ -331,6 +328,47 @@ func ParseMetadataFromReader(r io.Reader) (any, error) {
 	return nil, fmt.Errorf("unknown metadata type or invalid XML")
 }
 
+// MarshalMetadata returns the canonical tab-indented XML for a package or category
+// without the XML declaration, DOCTYPE or final newline. WriteMetadata includes those.
+// The standard xml.Marshal and xml.MarshalIndent emit the same comments but do not
+// automatically indent them. Nested XML and comment text are left unchanged.
+func MarshalMetadata(data any) ([]byte, error) {
+	b, err := xml.MarshalIndent(data, "", "\t")
+	if err != nil || len(b) == 0 {
+		return b, err
+	}
+
+	// The metadata model emits direct child comments immediately after the root
+	// start tag. Insert layout whitespace only at those token boundaries, keeping
+	// the original encoder output for everything else (including mixed content).
+	d := xml.NewDecoder(bytes.NewReader(b))
+	if _, err := d.Token(); err != nil {
+		return nil, err
+	}
+	pos := int(d.InputOffset())
+	if !bytes.HasPrefix(b[pos:], []byte("<!--")) {
+		return b, nil
+	}
+	var out bytes.Buffer
+	out.Write(b[:pos])
+	for bytes.HasPrefix(b[pos:], []byte("<!--")) {
+		if _, err := d.Token(); err != nil {
+			return nil, err
+		}
+		end := int(d.InputOffset())
+		out.WriteString("\n\t")
+		out.Write(b[pos:end])
+		pos = end
+	}
+	// A comment-only document has no element to cause the standard encoder
+	// to indent the closing tag.
+	if bytes.HasPrefix(b[pos:], []byte("</")) {
+		out.WriteByte('\n')
+	}
+	out.Write(b[pos:])
+	return out.Bytes(), nil
+}
+
 // WriteMetadata writes the metadata to a file with proper headers.
 func WriteMetadata(path string, data any) error {
 	var output []byte
@@ -347,7 +385,7 @@ func WriteMetadata(path string, data any) error {
 	}
 	output = append(output, []byte(docType)...)
 
-	b, err := xml.MarshalIndent(data, "", "\t")
+	b, err := MarshalMetadata(data)
 	if err != nil {
 		return err
 	}

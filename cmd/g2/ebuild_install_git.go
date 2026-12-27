@@ -304,7 +304,7 @@ func (t *installGitTransaction) finish(result *g2.InstallEbuildResult) error {
 	}
 	if t.opts.mode == "push" {
 		if err := t.git.Push(t.opts.remote, t.targetRef, t.headSHA, sha); err != nil {
-			return fmt.Errorf("push rejected; local commit %s preserved: %w", sha, err)
+			return &installPushRejected{commit: sha, err: err}
 		}
 		t.result.State = "pushed"
 	}
