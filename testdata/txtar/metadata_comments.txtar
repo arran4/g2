@@ -11,6 +11,7 @@ test: PkgMetadata with Comments serialization
 </pkgmetadata>
 -- expected.xml --
 <pkgmetadata>
+	<!-- maintainer-needed -->
 	<maintainer type="person">
 		<email>exampledev@gentoo.org</email>
 		<description>Primary maintainer</description>

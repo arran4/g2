@@ -70,3 +70,28 @@ func TestMaintainerNeededLintRule(t *testing.T) {
 		}
 	})
 }
+
+func TestMaintainerNeededLintRuleParsedMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		want       int
+	}{
+		{"no maintainer with comment", "<!-- maintainer-needed -->", 0},
+		{"no maintainer no comment", "", 1},
+		{"maintainer with stale comment", "<!-- maintainer-needed --><maintainer><email>dev@example.com</email></maintainer>", 1},
+		{"maintainer no comment", "<maintainer><email>dev@example.com</email></maintainer>", 0},
+		{"nested note not a package comment", "<longdescription>Text <!-- maintainer-needed --></longdescription>", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parsed, err := g2.ParseMetadataBytes([]byte("<pkgmetadata>" + tc.body + "</pkgmetadata>"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			pkg := &g2.PackageData{Metadata: parsed.(*g2.PkgMetadata)}
+			got := (&metadata.MaintainerNeededLintRule{}).Lint(".", pkg)
+			if len(got) != tc.want {
+				t.Fatalf("got %v, want %d findings", got, tc.want)
+			}
+		})
+	}
+}
