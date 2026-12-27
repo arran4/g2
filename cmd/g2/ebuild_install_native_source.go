@@ -10,7 +10,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 )
 
-// Native source selection is independent of the destination backend.
+// Native Git operations in private clones are independent of the other endpoint.
 type installNativeSourceRun func(root string, args ...string) ([]byte, error)
 
 func nativeInstallSourceRunner(env []string) installNativeSourceRun {
@@ -23,6 +23,8 @@ func nativeInstallSourceRunner(env []string) installNativeSourceRun {
 		"GIT_SHALLOW_FILE": true, "GIT_QUARANTINE_PATH": true, "GIT_PREFIX": true,
 		"GIT_GRAFT_FILE": true, "GIT_REPLACE_REF_BASE": true,
 		"GIT_NO_REPLACE_OBJECTS": true, "GIT_TERMINAL_PROMPT": true,
+		"GIT_LITERAL_PATHSPECS": true, "GIT_GLOB_PATHSPECS": true,
+		"GIT_NOGLOB_PATHSPECS": true, "GIT_ICASE_PATHSPECS": true,
 	}
 	cleanEnv := make([]string, 0, len(env)+2)
 	for _, entry := range env {
@@ -31,7 +33,7 @@ func nativeInstallSourceRunner(env []string) installNativeSourceRun {
 			cleanEnv = append(cleanEnv, entry)
 		}
 	}
-	cleanEnv = append(cleanEnv, "GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1")
+	cleanEnv = append(cleanEnv, "GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1", "GIT_LITERAL_PATHSPECS=1")
 	return func(root string, args ...string) ([]byte, error) {
 		// No checkout hooks are needed to read package files. No shell is
 		// involved; native Git may use the caller's configured transport,
@@ -42,7 +44,11 @@ func nativeInstallSourceRunner(env []string) installNativeSourceRun {
 		out, err := cmd.Output()
 		if err != nil {
 			// Git and credential-helper diagnostics may contain credentials.
-			return nil, fmt.Errorf("native git %s failed: %w", args[0], err)
+			operation := args
+			for len(operation) > 2 && operation[0] == "-c" {
+				operation = operation[2:]
+			}
+			return nil, fmt.Errorf("native git %s failed: %w", operation[0], err)
 		}
 		return out, nil
 	}

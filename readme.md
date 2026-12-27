@@ -254,9 +254,9 @@ Use `--from git-cli:https://example.org/overlay.git` (or
 snapshot. This requires Git on PATH and uses the caller's Git configuration,
 credential helpers and SSH agent; the token flags above are for Go Git only.
 Selecting the backend never falls back to the other backend. Go Git's local file transport may itself require native Git. Source selection does not
-change the destination backend. Native remote destination publication is not
-supported: use `git:` for the destination, or select a local directory and
-`--mode commit --git-backend git` for a native commit.
+change the destination backend. Native remote publication requires explicit
+`--to git-cli:...` and `--mode push` (not hosted review). For an existing local
+checkout choose a directory and `--mode commit --git-backend git`.
 All flag arguments precede the positional ebuild filename or atom.
 Local apply is the default and has no destination Git effects. Explicit
 `--mode commit` commits only the successfully installed package files into an
@@ -270,7 +270,8 @@ A failed push leaves the local commit available for inspection; no force,
 reset or automatic rollback is performed. The default backend is built-in Go
 Git; `--git-backend git` expressly enables system Git for commit mode (e.g.
 signed commits). The guarded push implementation uses Go Git's expected-remote-ref
-check and normal fast-forward validation; native Git push is not yet enabled.
+check and normal fast-forward validation. Explicit native remote publication
+uses the equivalent exact-ref lease described below.
 
 A Git URL destination supports explicit `--mode push` or hosted review, not local apply or commit:
 
@@ -287,6 +288,26 @@ and its cache did not change. An explicit `--to-expected-base` forbids retry.
 Overlapping changes or a rewritten history stop the operation. Dry run does
 not push. A failed remote-destination install discards only its own temporary
 checkout; local checkout push mode still retains its own commit.
+
+For native Git transport and commit identity/signing (rather than the default
+Go Git destination), explicitly select the remote endpoint:
+
+```bash
+g2 ebuild install --from ./example-1.2.ebuild --to git-cli:ssh://git@example.org/overlay.git --mode push --atom app-misc/example
+```
+
+This invokes the system Git CLI with configured credentials and signing.
+No source backend change is implied. Destination token flags are for Go Git;
+native Git uses configured credential helpers and SSH. A native temporary clone
+does not run checkout/commit/push hooks. G2 proves the new commit has exactly
+one parent, the verified base, and contains only the planned paths and bytes.
+Then it uses `--force-with-lease=<full-ref>:<verified-base-SHA>` solely as an
+atomic comparison. It never allows a non-fast-forward, a deleted branch to be
+recreated, a rewind to be silently accepted, or a different branch to be
+updated. Dry runs and no-op installs never push. Retry and overlap protection
+are the same as for Go Git. Hosted PR/MR publication still uses the Go Git
+destination transport and the hosting API; `git-cli:` does not support review
+mode.
 
 For a GitHub or GitLab HTTPS destination, `--mode pr` opens a pull/merge request
 instead of pushing to the primary branch. With an appropriate explicitly named
