@@ -103,7 +103,7 @@ func TestNativeInstallSourceExplicitOnly(t *testing.T) {
 	for _, args := range [][]string{
 		{"--from", "git-cli:" + bare, "--from-token-env", "ANY_TOKEN", "--to", dest, "app-misc/demo"},
 		{"--from", "git-cli:" + bare, "--from-token-user", "user", "--to", dest, "app-misc/demo"},
-		{"--from", "git:" + bare, "--to", "git-cli:" + dest, "--mode", "pr", "app-misc/demo"},
+		{"--from", "git:" + bare, "--to", "git-cli:" + dest, "--mode", "apply", "app-misc/demo"},
 	} {
 		err := cfg.cmdEbuildInstall(args)
 		if err == nil || !strings.Contains(err.Error(), "git-cli:") {

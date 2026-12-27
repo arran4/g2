@@ -28,6 +28,8 @@ type installGitBackend interface {
 	CommittedFile(sha, path string) ([]byte, error)
 	RemoteBase(remote, branch string) (ref, sha string, err error)
 	Push(remote, ref, before, after string) error
+	PushReview(remote, baseRef, branch, before, after string) error
+	VerifyReviewRefs(remote, baseRef, branch, baseSHA, reviewSHA string) error
 }
 
 type installGitOptions struct {
@@ -35,7 +37,8 @@ type installGitOptions struct {
 	dryRun, nativeRemote                               bool
 	auth                                               transport.AuthMethod
 	review                                             installReviewProvider
-	reviewBranch                                       string
+	reviewBranch, reviewURL                            string
+	nativeRunner                                       installNativeSourceRun
 }
 
 type installGitResult struct {
@@ -101,12 +104,15 @@ func openInstallGitTransaction(root string, opts installGitOptions) (*installGit
 			}
 		}
 	case "git":
-		if opts.mode == "pr" || (opts.mode == "push" && !opts.nativeRemote) {
-			return nil, fmt.Errorf("native push requires an explicit git-cli: remote destination; hosted review requires go-git")
+		if (opts.mode == "push" || opts.mode == "pr") && !opts.nativeRemote {
+			return nil, fmt.Errorf("native publication requires an explicit git-cli: remote destination")
 		}
 		native := &nativeInstallGit{root: root}
 		if opts.nativeRemote {
-			native.runner = nativeInstallSourceRunner(os.Environ())
+			native.runner = opts.nativeRunner
+			if native.runner == nil {
+				native.runner = nativeInstallSourceRunner(os.Environ())
+			}
 		}
 		for _, state := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"} {
 			value, err := native.run("rev-parse", "--git-path", state)
@@ -155,6 +161,14 @@ func openInstallGitTransaction(root string, opts installGitOptions) (*installGit
 		}
 		if base != sha {
 			return nil, fmt.Errorf("local HEAD is not the current remote destination base; update the checkout before installation")
+		}
+		if opts.mode == "pr" && opts.nativeRemote {
+			native, ok := backend.(*nativeInstallGit)
+			// The provider operates on the requested repository, not an
+			// unrelated repository chosen by native Git URL rewriting.
+			if !ok || opts.reviewURL == "" || !sameInstallGitLocation(opts.reviewURL, native.remoteURL) {
+				return nil, fmt.Errorf("native Git endpoint does not identify the hosted review repository")
+			}
 		}
 		if opts.mode == "pr" && opts.reviewBranch != "" {
 			if _, err := installReviewBranch(opts.reviewBranch, ref, "", ""); err != nil {
@@ -320,29 +334,29 @@ func (t *installGitTransaction) finish(result *g2.InstallEbuildResult) error {
 		}
 	}
 	if t.opts.mode == "pr" {
-		g, ok := t.git.(*goInstallGit)
-		if !ok {
-			return fmt.Errorf("hosted review requires the go-git backend")
-		}
 		branch, err := installReviewBranch(t.opts.reviewBranch, t.targetRef, t.scope, sha)
 		if err != nil {
 			return err
 		}
 		t.result.ReviewBranch = branch
 		t.result.State = "review-branch-pending"
+		// Do not create a branch already known to be based on stale state.
+		_, currentBase, err := t.git.RemoteBase(t.opts.remote, t.targetRef)
+		if err != nil || currentBase != t.headSHA {
+			return fmt.Errorf("primary base changed before review branch creation; review not opened")
+		}
 		// Create (not update) the branch atomically at the verified base. If
 		// a writer already owns that name, the provider must refuse it.
 		if err := t.opts.review.CreateBranch(branch, t.headSHA); err != nil {
 			return fmt.Errorf("creating review branch %s: %w", branch, err)
 		}
 		t.result.State = "review-branch-created"
-		if err := g.pushReview(t.opts.remote, t.targetRef, branch, t.headSHA, sha); err != nil {
+		if err := t.git.PushReview(t.opts.remote, t.targetRef, branch, t.headSHA, sha); err != nil {
 			return fmt.Errorf("review branch %s created, but push failed: %w", branch, err)
 		}
 		t.result.State = "review-branch-pushed"
-		_, currentBase, err := t.git.RemoteBase(t.opts.remote, t.targetRef)
-		if err != nil || currentBase != t.headSHA {
-			return fmt.Errorf("review branch %s pushed, but unable to confirm the unchanged primary base; review not opened", branch)
+		if err := t.git.VerifyReviewRefs(t.opts.remote, t.targetRef, branch, t.headSHA, sha); err != nil {
+			return fmt.Errorf("review branch %s pushed, but unable to confirm the unchanged primary base and review commit; review not opened: %w", branch, err)
 		}
 		link, err := t.opts.review.OpenReview(branch, strings.TrimPrefix(t.targetRef, "refs/heads/"), msg)
 		if err != nil {
@@ -438,15 +452,23 @@ func (g *goInstallGit) ChangedPaths(before, after string) ([]string, error) {
 	}
 	return out, nil
 }
-func (g *goInstallGit) RemoteBase(remote, branch string) (string, string, error) {
+func (g *goInstallGit) remoteRefs(remote string) (*git.Remote, []*plumbing.Reference, error) {
 	r, err := g.repo.Remote(remote)
 	if err != nil {
-		return "", "", err
+		return nil, nil, err
 	}
 	if len(r.Config().URLs) != 1 || r.Config().Mirror {
-		return "", "", fmt.Errorf("guarded push requires a single configured remote URL")
+		return nil, nil, fmt.Errorf("guarded push requires a single configured remote URL")
+	}
+	if g.remote != nil && (remote != g.remote.Config().Name || r.Config().URLs[0] != g.remoteURL) {
+		return nil, nil, fmt.Errorf("remote configuration changed since installation preflight")
 	}
 	refs, err := r.List(&git.ListOptions{Timeout: 30, Auth: g.auth})
+	return r, refs, err
+}
+
+func (g *goInstallGit) RemoteBase(remote, branch string) (string, string, error) {
+	r, refs, err := g.remoteRefs(remote)
 	if err != nil {
 		return "", "", err
 	}
@@ -476,6 +498,25 @@ func (g *goInstallGit) RemoteBase(remote, branch string) (string, string, error)
 	}
 	return "", "", fmt.Errorf("remote destination branch %s does not exist", ref)
 }
+
+func (g *goInstallGit) VerifyReviewRefs(remote, baseRef, branch, baseSHA, reviewSHA string) error {
+	_, refs, err := g.remoteRefs(remote)
+	if err != nil {
+		return err
+	}
+	got := map[string]string{}
+	for _, r := range refs {
+		got[r.Name().String()] = r.Hash().String()
+	}
+	return verifyInstallReviewRefs(got, baseRef, branch, baseSHA, reviewSHA)
+}
+
+func verifyInstallReviewRefs(got map[string]string, baseRef, branch, baseSHA, reviewSHA string) error {
+	if got[baseRef] != baseSHA || got["refs/heads/"+branch] != reviewSHA {
+		return fmt.Errorf("primary base or review branch changed")
+	}
+	return nil
+}
 func (g *goInstallGit) Push(remote, ref, before, after string) error {
 	current, err := g.repo.Remote(remote)
 	if err != nil {
@@ -487,7 +528,7 @@ func (g *goInstallGit) Push(remote, ref, before, after string) error {
 	return g.remote.Push(&git.PushOptions{RemoteName: remote, Auth: g.auth, RefSpecs: []config.RefSpec{config.RefSpec(after + ":" + ref)}, RequireRemoteRefs: []config.RefSpec{config.RefSpec(before + ":" + ref)}})
 }
 
-func (g *goInstallGit) pushReview(remote, baseRef, branch, before, after string) error {
+func (g *goInstallGit) PushReview(remote, baseRef, branch, before, after string) error {
 	current, err := g.repo.Remote(remote)
 	if err != nil {
 		return err
@@ -614,28 +655,43 @@ func (g *nativeInstallGit) remoteIdentity(remote string) (string, error) {
 	}
 	return url, nil
 }
-func (g *nativeInstallGit) RemoteBase(remote, branch string) (string, string, error) {
+func (g *nativeInstallGit) remoteRefs(remote string) (string, string, map[string]string, error) {
 	url, err := g.remoteIdentity(remote)
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
+	}
+	if g.remote != "" && (remote != g.remote || url != g.remoteURL) {
+		return "", "", nil, fmt.Errorf("remote configuration changed since installation preflight")
 	}
 	out, err := g.run("ls-remote", "--symref", remote, "HEAD", "refs/heads/*")
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
-	ref := branch
+	var defaultRef string
 	refs := map[string]string{}
 	for line := range strings.SplitSeq(string(out), "\n") {
 		value, name, ok := strings.Cut(line, "\t")
 		if !ok {
 			continue
 		}
-		if name == "HEAD" && strings.HasPrefix(value, "ref: ") && branch == "" {
-			ref = strings.TrimPrefix(value, "ref: ")
+		if name == "HEAD" && strings.HasPrefix(value, "ref: ") {
+			defaultRef = strings.TrimPrefix(value, "ref: ")
 		}
 		if strings.HasPrefix(name, "refs/heads/") && plumbing.IsHash(value) {
 			refs[name] = value
 		}
+	}
+	return url, defaultRef, refs, nil
+}
+
+func (g *nativeInstallGit) RemoteBase(remote, branch string) (string, string, error) {
+	url, defaultRef, refs, err := g.remoteRefs(remote)
+	if err != nil {
+		return "", "", err
+	}
+	ref := branch
+	if ref == "" {
+		ref = defaultRef
 	}
 	if ref == "" {
 		return "", "", fmt.Errorf("remote default branch unavailable; specify --to-base")
@@ -654,6 +710,13 @@ func (g *nativeInstallGit) RemoteBase(remote, branch string) (string, string, er
 	return ref, sha, nil
 }
 
+func (g *nativeInstallGit) VerifyReviewRefs(remote, baseRef, branch, baseSHA, reviewSHA string) error {
+	_, _, refs, err := g.remoteRefs(remote)
+	if err != nil {
+		return err
+	}
+	return verifyInstallReviewRefs(refs, baseRef, branch, baseSHA, reviewSHA)
+}
 func (g *nativeInstallGit) Push(remote, ref, before, after string) error {
 	if !plumbing.IsHash(before) || !plumbing.IsHash(after) || before == after ||
 		!strings.HasPrefix(ref, "refs/heads/") || plumbing.ReferenceName(ref).Validate() != nil {
@@ -693,4 +756,18 @@ func (g *nativeInstallGit) Push(remote, ref, before, after string) error {
 		return fmt.Errorf("native Git did not report one fast-forward update")
 	}
 	return nil
+}
+
+// Native Git cannot atomically assert an unrelated primary ref alongside the
+// review-ref lease. Verify the primary directly before the push; the common
+// transaction rechecks both refs before asking the provider to open a review.
+func (g *nativeInstallGit) PushReview(remote, baseRef, branch, before, after string) error {
+	ref := "refs/heads/" + branch
+	if baseRef == ref {
+		return fmt.Errorf("native review branch cannot be the primary branch")
+	}
+	if err := g.VerifyReviewRefs(remote, baseRef, branch, before, before); err != nil {
+		return fmt.Errorf("unable to confirm primary and review refs before native review push: %w", err)
+	}
+	return g.Push(remote, ref, before, after)
 }

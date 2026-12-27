@@ -204,7 +204,7 @@ func TestNativeRemoteSourceAndTargetIndependent(t *testing.T) {
 			t.Fatalf("wrong candidate: %q", got)
 		}
 	}
-	for _, flags := range [][]string{{"--mode", "pr"}, {"--mode", "push", "--to-token-env", "ANY_VAR"}, {"--mode", "push", "--git-backend", "go-git"}, {}} {
+	for _, flags := range [][]string{{"--mode", "apply"}, {"--mode", "push", "--to-token-env", "ANY_VAR"}, {"--mode", "push", "--git-backend", "go-git"}, {"--mode", "pr", "--to-token-user", "user"}} {
 		args := append([]string{"--from", "git-cli:" + sourceBare, "--to", "git-cli:" + targetBare}, flags...)
 		args = append(args, "app-misc/demo")
 		if err := cfg.cmdEbuildInstall(args); err == nil || !strings.Contains(err.Error(), "git-cli:") {
