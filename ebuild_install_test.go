@@ -360,7 +360,7 @@ func TestInstallEbuild_VerifyContentValidationAndPolicies(t *testing.T) {
 			CandidateFilename: "demo-2.0.ebuild",
 			CandidateContent:  []byte("EAPI=8\nSLOT=\"0\"\n"),
 			CacheMode:         InstallCacheCI,
-			LintFunc: func(repoDir, category, pkgName, pvr string, ebuild *Ebuild, manifest *Manifest, metadata *PkgMetadata) ([]InstallLintFinding, error) {
+			LintFunc: func(repoDir, category, pkgName, pvr string, ebuild *Ebuild, manifest *Manifest, metadata *PkgMetadata, _ ManifestDistOwnership) ([]InstallLintFinding, error) {
 				return []InstallLintFinding{{RuleID: "TestRule", Severity: "Error", Message: "forbidden construct"}}, nil
 			},
 		})

@@ -48,8 +48,15 @@ type InstallLintFinding struct {
 	File     string `json:"file,omitempty"`
 }
 
+// ManifestDistOwnership records known DIST filenames and unresolved source
+// references from retained package versions during staged candidate validation.
+type ManifestDistOwnership struct {
+	Files     map[string]bool
+	Uncertain bool
+}
+
 // InstallLintFunc validates a staged candidate package without mutating destination files.
-type InstallLintFunc func(repoDir, category, pkgName, pvr string, ebuild *Ebuild, manifest *Manifest, metadata *PkgMetadata) ([]InstallLintFinding, error)
+type InstallLintFunc func(repoDir, category, pkgName, pvr string, ebuild *Ebuild, manifest *Manifest, metadata *PkgMetadata, retained ManifestDistOwnership) ([]InstallLintFinding, error)
 
 // InstallEbuildOptions configures transactional, package-scoped ebuild installation.
 type InstallEbuildOptions struct {
@@ -853,13 +860,22 @@ func InstallEbuild(opts InstallEbuildOptions) (*InstallEbuildResult, error) {
 		return fail(fmt.Errorf("parsing candidate as %s: %w", revDecision.TargetFilename, err))
 	}
 
+	// Determine retained distfiles from all OTHER ebuilds in the package directory.
+	skipForRetained := ""
+	if revDecision.Action == RevisionActionRepair || revDecision.Action == RevisionActionOverwrite || revDecision.Action == RevisionActionUnchanged {
+		skipForRetained = revDecision.TargetFilename
+	}
+	uncertainRetained, retainedDistFiles := findAnyUncertainOtherEbuild(baseFS, pkgRelDir, skipForRetained)
+
+	retained := ManifestDistOwnership{Files: retainedDistFiles, Uncertain: len(uncertainRetained) > 0}
+
 	// Run static G2 ebuild validation (normal error-severity findings fail without --strict).
 	if opts.LintFunc != nil {
 		lintManifest := existingManifest
 		if lintManifest == nil {
 			lintManifest = suppliedManifest
 		}
-		findings, lintErr := opts.LintFunc(repoDir, category, pkgName, revDecision.TargetVersion, parsedTargetCandidate, lintManifest, effectiveMetadata)
+		findings, lintErr := opts.LintFunc(repoDir, category, pkgName, revDecision.TargetVersion, parsedTargetCandidate, lintManifest, effectiveMetadata, retained)
 		if lintErr != nil {
 			return fail(fmt.Errorf("running ebuild validation: %w", lintErr))
 		}
@@ -921,13 +937,6 @@ func InstallEbuild(opts InstallEbuildOptions) (*InstallEbuildResult, error) {
 		}
 		stagedFS.setOverride(relPath, data)
 	}
-
-	// Determine retained distfiles from all OTHER ebuilds in the package directory.
-	skipForRetained := ""
-	if revDecision.Action == RevisionActionRepair || revDecision.Action == RevisionActionOverwrite || revDecision.Action == RevisionActionUnchanged {
-		skipForRetained = revDecision.TargetFilename
-	}
-	_, retainedDistFiles := findAnyUncertainOtherEbuild(baseFS, pkgRelDir, skipForRetained)
 
 	candidateDistFiles := make(map[string]bool)
 	for _, u := range parsedTargetCandidate.SrcUri {

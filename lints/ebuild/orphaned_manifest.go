@@ -39,7 +39,10 @@ func (r *OrphanedManifestLintRule) LintWithQA(repoDir string, pkg *g2.PackageDat
 	}
 
 	usedFiles := make(map[string]bool)
-	parseFailed := false
+	for name := range pkg.RetainedDistOwnership.Files {
+		usedFiles[name] = true
+	}
+	parseFailed := pkg.RetainedDistOwnership.Uncertain
 
 	if len(pkg.Versions) > 0 {
 		for _, ver := range pkg.Versions {

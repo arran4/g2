@@ -132,6 +132,9 @@ type PackageData struct {
 	// Lint Info
 	LintWarnings []string
 
+	// RetainedDistOwnership supplies package-wide DIST facts when linting a staged candidate only.
+	RetainedDistOwnership ManifestDistOwnership `json:"-" yaml:"-"`
+
 	// Deprecation
 	Masked     *PackageMasked
 	Deprecated *PackageDeprecated
