@@ -201,7 +201,7 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 				var cleanup func()
 				if strings.HasPrefix(*fromFlag, "git-cli:") {
 					if *fromTokenEnv != "" || *fromTokenUser != "" {
-						return fmt.Errorf("git-cli: sources use native Git credentials; --from-token-env and --from-token-user require git:")
+						return fmt.Errorf("git-cli: sources use native Git credentials; --from-token-env and --from-token-user require the git: selector")
 					}
 					root, snapshot, cleanup, err = checkoutNativeInstallSource(remoteURL, *fromRef, nativeInstallSourceRunner(os.Environ()))
 				} else {
