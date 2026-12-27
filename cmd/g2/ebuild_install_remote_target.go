@@ -72,12 +72,52 @@ func cloneInstallTarget(url, branch string, auth transport.AuthMethod) (*install
 	return &installRemoteCheckout{root: root, repo: repo}, nil
 }
 
-func cloneNativeInstallTarget(url, branch string) (*installRemoteCheckout, error) {
+// Resolve configured URL rewrites without network access before a native
+// hosted review clone. The review provider and transport must identify the
+// same repository; refuse HTTPS redirects and embedded credentials.
+func nativeInstallReviewRunner(root, raw string, run installNativeSourceRun) (installNativeSourceRun, error) {
+	out, err := run(root, "ls-remote", "--get-url", "--", raw)
+	if err != nil {
+		return nil, err
+	}
+	effective := strings.TrimSpace(string(out))
+	if !sameInstallGitLocation(raw, effective) {
+		return nil, fmt.Errorf("native Git endpoint does not identify the hosted review repository")
+	}
+	if _, selected, err := installGitURL("git:" + effective); err != nil || !selected {
+		return nil, fmt.Errorf("native hosted review requires a supported credential-free transport URL")
+	}
+	u, err := url.Parse(effective)
+	if err != nil || u.Scheme != "https" {
+		// Native SSH or explicit local fixture transport needs no HTTP
+		// redirect override.
+		return run, nil
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return nil, fmt.Errorf("native hosted review requires a credential-free HTTPS transport URL")
+	}
+	return func(dir string, args ...string) ([]byte, error) {
+		// Also set the URL-specific key, which takes precedence over a
+		// general http.followRedirects setting from caller configuration.
+		options := []string{"-c", "http.followRedirects=false", "-c", "http." + effective + ".followRedirects=false"}
+		return run(dir, append(options, args...)...)
+	}, nil
+}
+
+func cloneNativeInstallTarget(url, branch string, review ...bool) (*installRemoteCheckout, error) {
 	root, err := os.MkdirTemp("", "g2-install-target-")
 	if err != nil {
 		return nil, err
 	}
-	g := &nativeInstallGit{root: root, runner: nativeInstallSourceRunner(os.Environ())}
+	run := nativeInstallSourceRunner(os.Environ())
+	if len(review) != 0 && review[0] {
+		run, err = nativeInstallReviewRunner(root, url, run)
+		if err != nil {
+			_ = os.RemoveAll(root)
+			return nil, err
+		}
+	}
+	g := &nativeInstallGit{root: root, runner: run}
 	args := []string{"clone", "--no-local", "--no-recurse-submodules"}
 	if branch != "" {
 		branch = strings.TrimPrefix(branch, "refs/heads/")
@@ -175,6 +215,9 @@ func (e *installPushRejected) Unwrap() error { return e.err }
 // from the original immutable source bytes. An explicit expected base forbids
 // retries. Every attempt uses exact base protection and can only fast-forward.
 func installRemoteDestination(url string, opts g2.InstallEbuildOptions, gitOpts installGitOptions) (*g2.InstallEbuildResult, *installGitResult, error) {
+	if gitOpts.mode == "pr" {
+		gitOpts.reviewURL = url
+	}
 	var previous *installGitTransaction
 	var previousPushError error
 	var res *g2.InstallEbuildResult
@@ -188,7 +231,7 @@ func installRemoteDestination(url string, opts g2.InstallEbuildOptions, gitOpts 
 		var c *installRemoteCheckout
 		var err error
 		if gitOpts.nativeRemote {
-			c, err = cloneNativeInstallTarget(url, branch)
+			c, err = cloneNativeInstallTarget(url, branch, gitOpts.mode == "pr")
 		} else {
 			c, err = cloneInstallTarget(url, branch, gitOpts.auth)
 		}
@@ -196,6 +239,9 @@ func installRemoteDestination(url string, opts g2.InstallEbuildOptions, gitOpts 
 			return res, gitResult, err
 		}
 		defer c.close()
+		if c.native != nil {
+			gitOpts.nativeRunner = c.native.runner
+		}
 		if previous != nil {
 			ok, err := c.nonOverlappingAdvance(previous)
 			if err != nil {

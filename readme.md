@@ -255,7 +255,7 @@ snapshot. This requires Git on PATH and uses the caller's Git configuration,
 credential helpers and SSH agent; the token flags above are for Go Git only.
 Selecting the backend never falls back to the other backend. Go Git's local file transport may itself require native Git. Source selection does not
 change the destination backend. Native remote publication requires explicit
-`--to git-cli:...` and `--mode push` (not hosted review). For an existing local
+`--to git-cli:...` for push or hosted review. For an existing local
 checkout choose a directory and `--mode commit --git-backend git`.
 All flag arguments precede the positional ebuild filename or atom.
 Local apply is the default and has no destination Git effects. Explicit
@@ -297,40 +297,53 @@ g2 ebuild install --from ./example-1.2.ebuild --to git-cli:ssh://git@example.org
 ```
 
 This invokes the system Git CLI with configured credentials and signing.
-No source backend change is implied. Destination token flags are for Go Git;
-native Git uses configured credential helpers and SSH. A native temporary clone
+No source backend change is implied. Native direct push uses configured
+credential helpers and SSH instead of destination token flags. A native temporary clone
 does not run checkout/commit/push hooks. G2 proves the new commit has exactly
 one parent, the verified base, and contains only the planned paths and bytes.
 Then it uses `--force-with-lease=<full-ref>:<verified-base-SHA>` solely as an
 atomic comparison. It never allows a non-fast-forward, a deleted branch to be
 recreated, a rewind to be silently accepted, or a different branch to be
 updated. Dry runs and no-op installs never push. Retry and overlap protection
-are the same as for Go Git. Hosted PR/MR publication still uses the Go Git
-destination transport and the hosting API; `git-cli:` does not support review
-mode.
+are the same as for Go Git. In hosted review mode the same guard is used
+for a new review branch, not the primary branch.
 
 For a GitHub or GitLab HTTPS destination, `--mode pr` opens a pull/merge request
 instead of pushing to the primary branch. With an appropriate explicitly named
-token this is the default for a remote destination; other Git hosts require
-explicit `--mode push`.
+token this is the default for a supported remote destination, including
+`git-cli:`; other Git hosts require explicit `--mode push`.
 
 ```bash
 g2 ebuild install --from ./other-overlay --to https://github.com/example/overlay.git --to-token-env GH_TOKEN --mode pr --dry-run app-misc/example
 g2 ebuild install --from git:https://example.org/source.git --from-ref stable --from-token-env SOURCE_TOKEN --from-token-user oauth2 --to https://gitlab.example.org/team/overlay.git --to-provider gitlab --to-token-env DEST_TOKEN --mode pr '=app-misc/example-1.2'
+g2 ebuild install --from ./other-overlay --to git-cli:https://github.com/example/overlay.git --to-token-env GH_TOKEN --mode pr --dry-run app-misc/example
 ```
 
 Review creation uses the destination's actual primary branch unless overridden
 with `--to-base`. G2 creates a new branch at the verified base (a unique name by
 default; use `--to-branch` to choose an absent ref), pushes only the verified
-package commit with no force, rechecks the primary branch, and opens a review.
+package commit without rewriting history, rechecks both the primary and review
+refs together, and opens a review.
 The primary branch is not modified or merged. If the branch was created but a
 later step fails, G2 reports the partial publication rather than deleting the
 branch. Explicit `--to-token-env VARIABLE` names an existing environment
-credential for the Git/API operations. A custom host needs
+credential for the Git/API operations with Go Git. For a `git-cli:` review
+destination, this token authorizes only the provider API; configure the native
+Git credential helper or SSH agent and commit identity/signing independently.
+G2 does not inject the token into Git credentials, URLs or arguments.
+`--to-token-user` is a Go Git option and is rejected for native Git. A custom host needs
 `--to-provider gitlab` for review or `--to-token-user USER` for generic direct
 HTTPS push. Credentials must authorize Git and review operations on the chosen
 repository. They are not embedded in URLs. Choose a canonical HTTPS URL for
-authenticated operations: credential-bearing Git and review API requests refuse redirects. No credentials are requested interactively.
+authenticated operations: credential-bearing Go Git and review API requests
+refuse redirects. Native hosted review accepts only a canonical HTTPS repository
+URL and the same effective Git repository (a rewrite to SSH for that repository
+is permitted); native HTTPS transport is configured to reject redirects. Native
+review pushes use an exact lease on the API-created branch and verify both refs
+before and after pushing. The primary ref is not updated by that push. Git and
+the hosting API do not offer a joint atomic transaction for the two refs and
+review creation; a detected concurrent change stops the review instead of
+retrying or deleting the branch. No credentials are requested interactively.
 GitHub review currently supports github.com; GitLab supports gitlab.com and an
 explicit self-hosted HTTPS URL at the domain root. Review mode is for a remote
 URL destination; local checkout publication still supports commit or push.

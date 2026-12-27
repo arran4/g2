@@ -143,17 +143,18 @@ then supplies Git an exact full-reference lease
 remote base atomically. The proven direct-parent relationship means no history
 can be rewritten. A changed, rewound or deleted destination head is rejected,
 not recreated or overwritten. The same bounded non-overlapping replan and
-explicit expected-base rules apply. Hosted review requires a `git:` destination;
-native Git review transport is not yet supported.
+explicit expected-base rules apply. Hosted review uses the same native
+transport for the new review branch rather than modifying the primary.
 
 ### Open a hosted review instead of changing the primary branch
 
 An authorized GitHub/GitLab HTTPS destination supports pull/merge request mode.
-Credential-bearing Git and review API requests refuse redirects. Choose a canonical repository URL and explicitly name a token already supplied
-through the environment, with Git and review permissions:
+Choose a canonical repository URL and explicitly name a token already supplied
+through the environment, with Git and review permissions for Go Git:
 
 ```sh
 g2 ebuild install --from ./other-overlay --to https://github.com/example/overlay.git --to-token-env GH_TOKEN --mode pr --dry-run app-misc/example
+g2 ebuild install --from ./other-overlay --to git-cli:https://github.com/example/overlay.git --to-token-env GH_TOKEN --mode pr --dry-run app-misc/example
 ```
 
 Repeat without `--dry-run` to create a new branch at the verified base, push
@@ -167,6 +168,23 @@ remotes require explicit push. Existing local checkout review is not yet
 supported; select its remote HTTPS URL instead. Dry-run and no-op never create
 a review branch. Successful output contains the review URL, and partial failures
 report the created or pushed branch without rolling it back or retrying writes.
+
+For `git-cli:`, the named token authorizes the provider API only. Native Git
+uses the caller's credential helpers, configured SSH agent and commit identity
+(including signing); G2 never injects the API token into Git arguments or URLs.
+The native review destination must be the canonical credential-free HTTPS
+repository URL. Native Git may rewrite its transport to SSH for the same
+repository, but a different repository or HTTP downgrade is refused.
+Credential-bearing Go Git and provider API requests refuse redirects; native
+HTTPS review transport also refuses redirects.
+
+The provider creates an absent review branch at the verified primary base.
+Native Git verifies both refs before the exact lease push to the review branch,
+and the installer verifies both refs again in one remote advertisement before
+opening a review. The primary ref is never updated by the push. A changed,
+rewound or deleted review branch cannot be rewritten or recreated. The separate
+Git and API calls cannot be made a single atomic transaction, so a detected
+concurrent change stops the operation and reports any partial branch.
 
 The older `g2 overlay ebuild install` spelling now delegates to the same package-scoped installer. If you relied on its earlier whole-repository side effects, explicitly run the maintenance commands in the relevant sections below.
 

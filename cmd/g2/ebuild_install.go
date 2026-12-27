@@ -26,11 +26,11 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 	modeFlag := fsFlags.String("mode", "apply", "Installation mode (apply for local, pr for supported remote; commit or push explicit)")
 	fromTokenEnv := fsFlags.String("from-token-env", "", "Existing environment variable containing the source HTTPS token")
 	fromTokenUser := fsFlags.String("from-token-user", "", "Source HTTPS username (default for github.com/gitlab.com)")
-	toTokenEnv := fsFlags.String("to-token-env", "", "Existing environment variable containing destination HTTPS token")
+	toTokenEnv := fsFlags.String("to-token-env", "", "Existing environment variable containing destination HTTPS or hosted review API token")
 	toTokenUser := fsFlags.String("to-token-user", "", "Destination HTTPS username (default for GitHub/GitLab)")
 	toBranch := fsFlags.String("to-branch", "", "New review branch (--mode pr only; default unique generated name)")
 	toProvider := fsFlags.String("to-provider", "", "Review provider (github or gitlab); explicitly select gitlab for self-hosted")
-	gitBackend := fsFlags.String("git-backend", "go-git", "Git backend for commit/push (go-git, or explicitly opt in to git for local commit; git-cli: selects native remote push)")
+	gitBackend := fsFlags.String("git-backend", "go-git", "Git backend for commit/push/review (go-git, or explicitly opt in to git for local commit; git-cli: selects native remote transport)")
 	gitMessage := fsFlags.String("message", "", "Commit message")
 	toRemote := fsFlags.String("to-remote", "origin", "Configured destination remote")
 	toBase := fsFlags.String("to-base", "", "Remote destination branch (default remote default branch)")
@@ -117,20 +117,20 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 			backendExplicit = true
 		}
 	})
+	if remoteDestination && !modeExplicit {
+		*modeFlag = "pr"
+	}
 	if nativeDestination {
-		if !modeExplicit || *modeFlag != "push" {
-			return fmt.Errorf("git-cli: destination requires explicit --mode push; hosted review requires the git: selector")
+		if *modeFlag != "push" && *modeFlag != "pr" {
+			return fmt.Errorf("git-cli: destination requires remote push or hosted review mode")
 		}
 		if backendExplicit && *gitBackend != "git" {
 			return fmt.Errorf("git-cli: destination conflicts with --git-backend %s", *gitBackend)
 		}
-		if *toTokenEnv != "" || *toTokenUser != "" {
-			return fmt.Errorf("git-cli: destinations use configured native Git credentials; token flags require the git: selector")
+		if *toTokenUser != "" || (*modeFlag == "push" && *toTokenEnv != "") {
+			return fmt.Errorf("git-cli: uses configured native Git credentials; --to-token-env is supported only for the hosted review API and --to-token-user requires the git: selector")
 		}
 		*gitBackend = "git"
-	}
-	if remoteDestination && !modeExplicit {
-		*modeFlag = "pr"
 	}
 	if *modeFlag == "apply" && (*gitBackend != "go-git" || *gitMessage != "" || *toRemote != "origin" || *toBase != "" || *expectedBase != "" || *toTokenEnv != "" || *toTokenUser != "") {
 		return fmt.Errorf("git destination options require an explicit publication mode")
@@ -164,9 +164,13 @@ func (cfg *CmdEbuildArgConfig) cmdEbuildInstall(args []string) error {
 				}
 			}
 		}
-		destAuth, err = installHTTPSAuth(destinationURL, user, token)
-		if err != nil {
-			return err
+		// In native review mode, the named token authorizes provider API
+		// operations only. Git uses its caller-configured credentials.
+		if !nativeDestination {
+			destAuth, err = installHTTPSAuth(destinationURL, user, token)
+			if err != nil {
+				return err
+			}
 		}
 	} else if *modeFlag == "pr" || *toTokenEnv != "" || *toTokenUser != "" {
 		return fmt.Errorf("review mode and explicit destination HTTPS authentication require a remote --to URL")
