@@ -2,11 +2,16 @@ package main
 
 import (
 	"bytes"
+	"github.com/go-git/go-billy/v5/memfs"
+	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/config"
+	"github.com/go-git/go-git/v5/storage/memory"
 	"golang.org/x/tools/txtar"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -179,5 +184,73 @@ func TestPreparedPublication(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Pure endpoint safety check: reject before any transport is opened.
+func TestPreparedPublicationTokenScope(t *testing.T) {
+	repo, e := git.Init(memory.NewStorage(), memfs.New())
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = repo.CreateRemote(&config.RemoteConfig{Name: "origin", URLs: []string{"https://wrong.invalid/repo.git"}}); e != nil {
+		t.Fatal(e)
+	}
+	g := &goInstallGit{repo: repo, authURL: "https://expected.invalid/repo.git"}
+	if _, _, e = g.remoteRefs("origin"); e == nil || e.Error() != "prepared token endpoint changed before publication" {
+		t.Fatal("unexpected endpoint validation", e)
+	}
+}
+
+func TestPreparedPublicationConcurrentMutation(t *testing.T) {
+	if os.Getenv("G2_TEST_PREPARED_PUBLICATION") != "1" {
+		t.Skip("native Git integration; opt in with G2_TEST_PREPARED_PUBLICATION=1")
+	}
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	for _, scenario := range []string{"commit contents changed", "remote deleted during push", "remote rewound during push"} {
+		t.Run(scenario, func(t *testing.T) {
+			checkout, bare := gitInstallCheckout(t)
+			initial := gitInstallTest(t, checkout, "rev-parse", "HEAD")
+			gitInstallTest(t, checkout, "commit", "--allow-empty", "-m", "second")
+			gitInstallTest(t, checkout, "push", "origin", "trunk")
+			base := gitInstallTest(t, checkout, "rev-parse", "HEAD")
+			const recipe = "app-admin/demo/demo-1.0.ebuild"
+			installFixtureFile(t, filepath.Join(checkout, recipe), "expected\n")
+			run := nativeInstallSourceRunner(os.Environ())
+			injected := false
+			opts := installGitOptions{mode: "push", backend: "git", nativeRemote: true, remote: "origin", base: "trunk", expectedBase: base, prepared: true}
+			opts.nativeRunner = func(dir string, args ...string) ([]byte, error) {
+				if !injected && slices.Contains(args, "push") && scenario != "commit contents changed" {
+					injected = true
+					if scenario == "remote deleted during push" {
+						gitInstallTest(t, bare, "update-ref", "-d", "refs/heads/trunk")
+					} else {
+						gitInstallTest(t, bare, "update-ref", "refs/heads/trunk", initial)
+					}
+				}
+				out, e := run(dir, args...)
+				if e == nil && !injected && len(args) > 0 && args[0] == "commit" && scenario == "commit contents changed" {
+					injected = true
+					installFixtureFile(t, filepath.Join(checkout, recipe), "mutated\n")
+					gitInstallTest(t, checkout, "add", recipe)
+					gitInstallTest(t, checkout, "commit", "--amend", "--no-edit")
+				}
+				return out, e
+			}
+			if _, e := publishPreparedPackage(checkout, "app-admin/demo", opts); e == nil || !injected {
+				t.Fatalf("unsafe success or no injection: %v", e)
+			}
+			got := gitInstallTest(t, bare, "for-each-ref", "--format=%(objectname)", "refs/heads/trunk")
+			want := base
+			if scenario == "remote deleted during push" {
+				want = ""
+			} else if scenario == "remote rewound during push" {
+				want = initial
+			}
+			if got != want {
+				t.Fatalf("remote changed: %q != %q", got, want)
+			}
+		})
 	}
 }
