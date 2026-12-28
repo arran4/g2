@@ -367,6 +367,10 @@ jobs:
           cache: true
       - name: Test
         run: go test ./... -v
+      - name: Prepared package publication (isolated bare Git fixtures)
+        env:
+          G2_TEST_PREPARED_PUBLICATION: "1"
+        run: go test -count=1 -v -run '^TestPreparedPublication(ConcurrentMutation)?$' ./cmd/g2
       - uses: actions/setup-python@v5
         if: runner.os == 'Linux'
         with:

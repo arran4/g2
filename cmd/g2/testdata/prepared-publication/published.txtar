@@ -1,0 +1,11 @@
+-- planned-paths --
+app-admin/test-bin/test-bin-1.0.ebuild
+app-admin/test-bin/test-bin-2.0.ebuild
+metadata/md5-cache/app-admin/test-bin-1.0
+metadata/md5-cache/app-admin/test-bin-2.0
+-- app-admin/test-bin/test-bin-2.0.ebuild --
+new recipe
+-- metadata/md5-cache/app-admin/test-bin-1bar-1.0 --
+sibling cache
+-- metadata/md5-cache/app-admin/test-bin-2.0 --
+new cache

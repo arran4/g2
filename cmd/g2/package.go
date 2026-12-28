@@ -35,6 +35,7 @@ func (cfg *MainArgConfig) cmdPackage(args []string) error {
 		fmt.Printf("\t\t %s \t\t %s\n", "update", "update the local index from a remote zip file")
 		fmt.Printf("\t\t %s \t\t %s\n", "deprecated", "commands relating to deprecated packages")
 		fmt.Printf("\t\t %s \t\t %s\n", "masked", "commands relating to masked packages")
+		fmt.Printf("\t\t %s \t\t %s\n", "publish", "publish a prepared package checkout")
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -78,6 +79,8 @@ func (cfg *MainArgConfig) cmdPackage(args []string) error {
 		if err := config.cmdDeprecated(fs.Args()[1:]); err != nil {
 			return err
 		}
+	case "publish":
+		return config.cmdPackagePublish(fs.Args()[1:])
 	case "masked":
 		if err := config.cmdMasked(fs.Args()[1:]); err != nil {
 			return err
