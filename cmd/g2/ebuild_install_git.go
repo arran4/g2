@@ -111,6 +111,9 @@ func openInstallGitTransaction(root string, opts installGitOptions) (*installGit
 				return nil, err
 			}
 			g.authURL = remote.Config().URLs[0]
+			if _, selected, err := installGitURL("git:" + g.authURL); err != nil || !selected {
+				return nil, fmt.Errorf("prepared token requires a credential-free HTTPS remote")
+			}
 			g.auth, err = installHTTPSAuth(g.authURL, opts.preparedTokenUser, token)
 			if err != nil {
 				return nil, err
