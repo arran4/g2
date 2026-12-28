@@ -44,6 +44,7 @@ type installGitOptions struct {
 	review                                             installReviewProvider
 	reviewBranch, reviewURL                            string
 	nativeRunner                                       installNativeSourceRun
+	preparedTokenEnv, preparedTokenUser                string
 }
 
 type installGitResult struct {
@@ -99,7 +100,23 @@ func openInstallGitTransaction(root string, opts installGitOptions) (*installGit
 		if err := (&git.CommitOptions{}).Validate(repo); err != nil {
 			return nil, fmt.Errorf("git commit identity unavailable: %w", err)
 		}
-		backend = &goInstallGit{repo: repo, worktree: w, auth: opts.auth}
+		g := &goInstallGit{repo: repo, worktree: w, auth: opts.auth}
+		if opts.prepared && opts.mode == "push" && (opts.preparedTokenEnv != "" || opts.preparedTokenUser != "") {
+			remote, err := repo.Remote(opts.remote)
+			if err != nil || len(remote.Config().URLs) != 1 || remote.Config().Mirror {
+				return nil, fmt.Errorf("prepared token requires one configured non-mirror HTTPS remote")
+			}
+			token, err := readInstallToken(opts.preparedTokenEnv, os.LookupEnv)
+			if err != nil {
+				return nil, err
+			}
+			g.authURL = remote.Config().URLs[0]
+			g.auth, err = installHTTPSAuth(g.authURL, opts.preparedTokenUser, token)
+			if err != nil {
+				return nil, err
+			}
+		}
+		backend = g
 		// Git metadata should be a regular directory for this backend.
 		for _, state := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"} {
 			if _, err := os.Lstat(filepath.Join(root, ".git", state)); err == nil {
@@ -433,6 +450,7 @@ type goInstallGit struct {
 	worktree  *git.Worktree
 	remote    *git.Remote
 	remoteURL string
+	authURL   string // exact configured HTTPS endpoint for selected prepared token
 	auth      transport.AuthMethod
 }
 
@@ -519,7 +537,21 @@ func (g *goInstallGit) remoteRefs(remote string) (*git.Remote, []*plumbing.Refer
 	if g.remote != nil && (remote != g.remote.Config().Name || r.Config().URLs[0] != g.remoteURL) {
 		return nil, nil, fmt.Errorf("remote configuration changed since installation preflight")
 	}
+	raw := r.Config().URLs[0]
+	if g.authURL != "" {
+		if raw != g.authURL {
+			return nil, nil, fmt.Errorf("prepared token endpoint changed before publication")
+		}
+		// Use the existing credential-scoped no-redirect transport without
+		// rewriting the user's configured remote.
+		c := *r.Config()
+		c.URLs = []string{installAuthenticatedURL(raw, g.auth)}
+		r = git.NewRemote(g.repo.Storer, &c)
+	}
 	refs, err := r.List(&git.ListOptions{Timeout: 30, Auth: g.auth})
+	if err == nil && g.authURL != "" {
+		g.remoteURL = raw
+	}
 	return r, refs, err
 }
 
@@ -548,7 +580,10 @@ func (g *goInstallGit) RemoteBase(remote, branch string) (string, string, error)
 	}
 	for _, candidate := range refs {
 		if candidate.Name().String() == ref {
-			g.remote, g.remoteURL = r, r.Config().URLs[0]
+			g.remote = r
+			if g.authURL == "" {
+				g.remoteURL = r.Config().URLs[0]
+			}
 			return ref, candidate.Hash().String(), nil
 		}
 	}
