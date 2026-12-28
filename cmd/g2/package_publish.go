@@ -32,6 +32,8 @@ func (cfg *CmdPackageArgConfig) cmdPackagePublish(args []string) error {
 	root := f.String("repo", ".", "Existing prepared overlay checkout")
 	atom := f.String("atom", "", "Exact category/package")
 	backend := f.String("git-backend", "go-git", "Git transport (go-git or git)")
+	tokenEnv := f.String("to-token-env", "", "Existing HTTPS token environment variable (go-git push only)")
+	tokenUser := f.String("to-token-user", "", "HTTPS username (go-git push only)")
 	mode := f.String("mode", "plan", "Operation: plan, commit, push")
 	remote := f.String("remote", "origin", "Configured destination remote")
 	branch := f.String("branch", "", "Destination branch; default current branch")
@@ -48,7 +50,10 @@ func (cfg *CmdPackageArgConfig) cmdPackagePublish(args []string) error {
 	if f.NArg() != 0 || !publicationAtom.MatchString(*atom) || !plumbing.IsHash(*expected) || *expected == strings.Repeat("0", 40) || (*mode != "plan" && *mode != "commit" && *mode != "push") || (*format != "text" && *format != "json") || (*retry && *mode != "push") || *remote == "" || strings.HasPrefix(*remote, "-") {
 		return fmt.Errorf("invalid prepared publication options; supply exact --atom and --expected-base")
 	}
-	opts := installGitOptions{mode: *mode, backend: *backend, remote: *remote, base: *branch, expectedBase: *expected, message: *message, prepared: true, allowRemoteAdvance: *retry, nativeRemote: *backend == "git"}
+	if (*tokenEnv != "" || *tokenUser != "") && (*mode != "push" || *backend != "go-git") {
+		return fmt.Errorf("token options require go-git push; native Git uses configured credentials")
+	}
+	opts := installGitOptions{preparedTokenEnv: *tokenEnv, preparedTokenUser: *tokenUser, mode: *mode, backend: *backend, remote: *remote, base: *branch, expectedBase: *expected, message: *message, prepared: true, allowRemoteAdvance: *retry, nativeRemote: *backend == "git"}
 	res, e := publishPreparedPackage(*root, *atom, opts)
 	if res != nil {
 		if *format == "json" {
@@ -305,6 +310,13 @@ func publishPreparedPackage(root, atom string, opts installGitOptions) (*prepare
 			}
 		}
 		o := opts
+		if b, ok := t.git.(*goInstallGit); ok {
+			// The temporary clone already has the no-redirect transport;
+			// retain the already-scoped auth, not a second token lookup.
+			o.auth = b.auth
+			o.preparedTokenEnv = ""
+			o.preparedTokenUser = ""
+		}
 		o.remote = "origin"
 		o.expectedBase = base
 		o.allowRemoteAdvance = false
