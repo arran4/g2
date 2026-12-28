@@ -243,9 +243,10 @@ func TestPreparedPublicationConcurrentMutation(t *testing.T) {
 			}
 			got := gitInstallTest(t, bare, "for-each-ref", "--format=%(objectname)", "refs/heads/trunk")
 			want := base
-			if scenario == "remote deleted during push" {
+			switch scenario {
+			case "remote deleted during push":
 				want = ""
-			} else if scenario == "remote rewound during push" {
+			case "remote rewound during push":
 				want = initial
 			}
 			if got != want {
