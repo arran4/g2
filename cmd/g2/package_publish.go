@@ -218,6 +218,9 @@ func publishPreparedPackage(root, atom string, opts installGitOptions) (*prepare
 		r.Paths = append(r.Paths, m.RelPath)
 	}
 	if len(plan) == 0 {
+		if opts.mode == "push" && t.remoteSHA != t.headSHA {
+			return r, fmt.Errorf("remote base changed and no prepared delta to replay")
+		}
 		r.State = "unchanged"
 		return r, nil
 	}
