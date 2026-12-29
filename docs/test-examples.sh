@@ -83,6 +83,17 @@ test -f "$work/overlay/metadata/md5-cache/app-misc/example-1.2.0-r1"
 g2 metadata -longdescription "A local tutorial package" "$work/overlay/app-misc/example/metadata.xml"
 g2 manifest verify --format json "$work/overlay/app-misc/example" > "$work/manifest.json"
 g2 cache verify --repo "$work/overlay" --mode strict
+cache_dir="$work/overlay/metadata/md5-cache/app-misc"
+cp "$cache_dir/example-1.2.0" "$work/retained-cache"
+printf 'old metadata\n' > "$cache_dir/example-1.1.0"
+printf 'sibling metadata\n' > "$cache_dir/example-other-1.0"
+g2 cache clean --repo "$work/overlay" --dry-run app-misc/example
+test -f "$cache_dir/example-1.1.0"
+g2 cache clean --repo "$work/overlay" app-misc/example
+test ! -e "$cache_dir/example-1.1.0"
+cmp "$cache_dir/example-1.2.0" "$work/retained-cache"
+grep -Fx 'sibling metadata' "$cache_dir/example-other-1.0"
+rm "$cache_dir/example-other-1.0"
 g2 pkg-desc-index generate --repo "$work/overlay"
 g2 pkg-desc-index verify --repo "$work/overlay"
 g2 package index-overlay --out-dir "$work/lifecycle-index" "$work/overlay"

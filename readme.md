@@ -643,6 +643,15 @@ g2 cache generate --skip-on-unavailable-metadata app-admin/sudoers-emerge
 
 Other failures remain errors. Preserving the cache does not certify that its entries are current or complete.
 
+To separately remove cache entries for ebuilds that no longer exist, preview then apply an explicit package-scoped cleanup:
+
+```bash
+g2 cache clean --repo . --dry-run app-admin/sudoers-emerge
+g2 cache clean --repo . app-admin/sudoers-emerge
+```
+
+Scoped clean does not evaluate ebuild metadata or require masters. It retains existing recipes' caches and ambiguous, symlinked or sibling entries, and only deletes positively identified regular orphan files in `metadata/md5-cache`. Add `--include-legacy` to inspect/delete corresponding orphans in `metadata/md5-dict` too; flags precede the exact package. Run on a quiescent checkout; incomplete inventory or removal errors return nonzero. The historical unscoped `g2 cache clean` is still a deliberate whole-repository clean, not a substitute for the scoped command.
+
 For CI verification of an already-skipped entry, `g2 cache verify` can compare
 a known eclass checksum against a small embedded catalogue of native-tested
 upstream checksums when the missing master is not available locally. Reports identify
