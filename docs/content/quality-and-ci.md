@@ -18,7 +18,7 @@ g2 manifest verify .
 g2 pkg-desc-index verify --repo .
 ```
 
-The repository lint checks more than `g2 ebuild check` (the latter validates an individual ebuild's structure). Package selection, atom query and changed-file commands focus on a subset. Lint can combine G2's rules with pkgcheck when available. Use `g2 lint list` to inspect a rule and its purpose, not to silence failed checks.
+The repository lint checks more than `g2 ebuild check` (the latter validates an individual ebuild's structure). Package selection, atom query and changed-file commands focus on a subset. GLEP 42 news is a repository-level check, so `g2 lint repo .` (or the legacy unqualified `g2 lint .`) reports invalid news, while package lint and prepared ebuild installation do not reject unrelated news. Package-local errors, required repository identity/category checks and artifact validation remain enforced. Lint can combine G2's rules with pkgcheck when available. Use `g2 lint list` to inspect a rule and its purpose, not to silence failed checks.
 
 A short excerpt of `g2 lint list --format json`:
 
