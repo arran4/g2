@@ -18,7 +18,7 @@ var cachePackageSegment = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+_.-]*$`)
 // unreadable or symlinked package directory is not evidence of absence.
 func scopedCacheDir(fsys fs.FS, dir string) ([]fs.DirEntry, error) {
 	current := "."
-	for _, part := range strings.Split(dir, "/") {
+	for part := range strings.SplitSeq(dir, "/") {
 		entries, err := fs.ReadDir(fsys, current)
 		if err != nil {
 			return nil, fmt.Errorf("reading %s: %w", current, err)
