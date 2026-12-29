@@ -24,7 +24,7 @@ func (cfg *MainArgConfig) cmdCache(args []string) error {
 		fmt.Printf("\t\t %s \t %s\n", "generate [packages...]", "To generate cache for ebuilds. Can optionally specify packages to generate.")
 		fmt.Printf("\t\t %s \t\t %s\n", "set-method", "To set the cache method in layout.conf")
 		fmt.Printf("\t\t %s \t\t %s\n", "list-methods", "To list available cache methods")
-		fmt.Printf("\t\t %s \t\t %s\n", "clean", "To clean up unused cache entries")
+		fmt.Printf("\t\t %s \t\t %s\n", "clean [category/package]", "Clean unused cache entries; use --dry-run with exact package scope")
 		fmt.Printf("\t\t %s \t\t %s\n", "reconcile", "To idempotently generate, verify and clean cache entries")
 	}
 
@@ -361,12 +361,28 @@ func (cfg *MainArgConfig) cmdCacheListMethods(args []string) error {
 func (cfg *MainArgConfig) cmdCacheClean(args []string) error {
 	fsFlags := flag.NewFlagSet("clean", flag.ExitOnError)
 	repoDir := fsFlags.String("repo", ".", "Path to the repository root")
+	dryRun := fsFlags.Bool("dry-run", false, "Report scoped orphan candidates without removing files")
+	includeLegacy := fsFlags.Bool("include-legacy", false, "Also inspect the selected package in legacy metadata/md5-dict")
 	if err := fsFlags.Parse(args); err != nil {
 		return err
 	}
 
-	cfs := g2.NewOsCacheFS(*repoDir)
-	return doCacheClean(cfs, ".")
+	if fsFlags.NArg() == 0 && !*dryRun && !*includeLegacy {
+		// Preserve the historical explicit whole-repository maintenance command.
+		return doCacheClean(g2.NewOsCacheFS(*repoDir), ".")
+	}
+	if fsFlags.NArg() != 1 {
+		return fmt.Errorf("scoped clean requires exactly one category/package (flags precede the package)")
+	}
+	root, err := os.OpenRoot(*repoDir)
+	if err != nil {
+		return fmt.Errorf("opening cache repository: %w", err)
+	}
+	cleanErr := cleanPackageCache(root.FS(), root.Remove, os.Stdout, fsFlags.Arg(0), *dryRun, *includeLegacy)
+	if closeErr := root.Close(); closeErr != nil {
+		return errors.Join(cleanErr, fmt.Errorf("closing cache repository: %w", closeErr))
+	}
+	return cleanErr
 }
 
 func doCacheClean(cfs g2.CacheFS, repoDir string) error {

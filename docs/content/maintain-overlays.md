@@ -212,6 +212,8 @@ g2 cache generate --repo . --discover-masters app-misc/example
 
 These are write operations. Review repository-wide commands separately: USE discovery and `pkg-desc-index generate` cover the repository, whereas the cache example targets one package. G2's `md5-dict` format is stored in `metadata/md5-cache`; do not confuse the ebuild metadata checksum with cryptographic distfile verification.
 
+For cache entries whose ebuild was removed, run `g2 cache clean --repo . --dry-run app-misc/example` to list retained and orphan entries; apply with `g2 cache clean --repo . app-misc/example`. This requires no master metadata, does not generate or verify metadata, and never modifies another package. Add `--include-legacy` before the package to intentionally include orphan entries from `metadata/md5-dict`. Keep the checkout quiescent; errors return nonzero. The unqualified `g2 cache clean` still performs historical repository-wide maintenance, so don't use it for a package update.
+
 When cleaning old revisions start with `g2 ebuild deduplicate --dry-run --format json app-misc/example`. Retained unknown sources cause a deferral/failure instead of guessing which entries can safely be deleted. Review the exact deletion plan before applying; don't turn a whole overlay into an implicit retention policy.
 
 ## Finish with real validation
