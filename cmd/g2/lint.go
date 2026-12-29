@@ -127,6 +127,11 @@ func (cfg *MainArgConfig) runOldLint(args []string) error {
 		}
 	}
 
+	if len(targetPkgs) == 0 {
+		// The unqualified compatibility spelling is also a whole-repo lint.
+		// Use the same scope registry as "lint repo", including news checks.
+		return cfg.runLintCore(location, nil, nil, *format, *severityFilter, *failSeverity, *sourceFilter, *tagFilter, *disableRule, *ignoreTag)
+	}
 	if severityLevel(*failSeverity) == -1 {
 		return fmt.Errorf("invalid fail-severity: %s", *failSeverity)
 	}

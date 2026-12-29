@@ -350,7 +350,7 @@ URL destination; local checkout publication still supports commit or push.
 A dry-run or unchanged installation does not create branches or reviews.
 Review API writes are not retried automatically.
 
-* `g2 ebuild install` is now **package-scoped by default**: it validates the candidate ebuild, `--manifest`, and `--metadata` in memory before touching destination files, propagates Manifest/validation errors strictly, and no longer runs repository-wide `use discover`, `pkg_desc_index`, or whole-repo `cache generate` implicitly.
+* `g2 ebuild install` is now **package-scoped by default**: it validates the candidate ebuild, `--manifest`, and `--metadata` in memory before touching destination files, propagates Manifest/validation errors strictly, leaves unrelated repository news validation to `g2 lint repo`, and no longer runs repository-wide `use discover`, `pkg_desc_index`, or whole-repo `cache generate` implicitly.
 * Existing callers that previously relied on whole-repo side effects should run `g2 use discover --repo <repo>`, `g2 pkg-desc-index generate --repo <repo>`, and `g2 cache generate --repo <repo>` explicitly after package installation.
 * `--verify-content=none` (default) trusts valid existing Manifest entries and `--manifest <path>` facts with zero remote verification requests, while still enforcing structural Manifest validation and static ebuild validation.
 * Portage evaluation is opt-in via `--use-portage`. On mid-apply write failures, `g2` stops immediately, exits non-zero, and reports completed/failed/pending mutations without automatic rollback (use `git status` / `git checkout` / `git clean` to recover).

@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/arran4/g2"
@@ -31,15 +30,10 @@ var ruleNewsValidity = lints.RuleMetadata{
 
 func init() {
 	lints.RegisterRuleMetadata(ruleNewsValidity)
-	lints.RegisterLintRule(&NewsValidityLintRule{
-		checkedRepos: make(map[string]bool),
-	})
+	lints.RegisterRepoLintRule(NewNewsValidityLintRule())
 }
 
 type NewsValidityLintRule struct {
-	mu           sync.RWMutex
-	checkedRepos map[string]bool
-
 	// optional injection for testing
 	fs fs.FS
 }
@@ -53,9 +47,7 @@ func WithFS(fsys fs.FS) func(*NewsValidityLintRule) {
 
 // NewNewsValidityLintRule creates a new rule instance with optional configuration.
 func NewNewsValidityLintRule(opts ...func(*NewsValidityLintRule)) *NewsValidityLintRule {
-	rule := &NewsValidityLintRule{
-		checkedRepos: make(map[string]bool),
-	}
+	rule := &NewsValidityLintRule{}
 	for _, opt := range opts {
 		opt(rule)
 	}
@@ -69,25 +61,17 @@ func (r *NewsValidityLintRule) Lint(repoDir string, pkg *g2.PackageData) []lints
 	return r.LintWithQA(repoDir, pkg, nil)
 }
 
-func (r *NewsValidityLintRule) LintWithQA(repoDir string, pkg *g2.PackageData, qa *g2.QAPolicy) []lints.LintResult {
+// LintWithQA retains the direct-call API; registration is repository-scoped.
+func (r *NewsValidityLintRule) LintWithQA(repoDir string, _ *g2.PackageData, _ *g2.QAPolicy) []lints.LintResult {
+	return r.LintRepo(repoDir, nil)
+}
+
+// LintRepo validates repository news independently of any package. A full
+// repository lint invokes this once, so no cross-invocation cache is needed.
+func (r *NewsValidityLintRule) LintRepo(repoDir string, _ *g2.SiteData) []lints.LintResult {
 	if SkipForSiteGen {
 		return nil
 	}
-
-	r.mu.RLock()
-	done := r.checkedRepos[repoDir]
-	r.mu.RUnlock()
-
-	if done {
-		return nil
-	}
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.checkedRepos[repoDir] {
-		return nil
-	}
-	r.checkedRepos[repoDir] = true
 
 	var results []lints.LintResult
 
