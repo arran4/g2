@@ -122,7 +122,11 @@ func TestScopedCacheCleanAbsentAndSymlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer root.Close()
+	defer func() {
+		if err := root.Close(); err != nil {
+			t.Errorf("closing cache repository: %v", err)
+		}
+	}()
 	if err := cleanPackageCache(root.FS(), root.Remove, io.Discard, "app-misc/tool", false, false); err == nil || !strings.Contains(err.Error(), "symlink") {
 		t.Fatalf("symlinked category treated as absent: %v", err)
 	}

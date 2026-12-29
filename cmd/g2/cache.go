@@ -378,8 +378,11 @@ func (cfg *MainArgConfig) cmdCacheClean(args []string) error {
 	if err != nil {
 		return fmt.Errorf("opening cache repository: %w", err)
 	}
-	defer root.Close()
-	return cleanPackageCache(root.FS(), root.Remove, os.Stdout, fsFlags.Arg(0), *dryRun, *includeLegacy)
+	cleanErr := cleanPackageCache(root.FS(), root.Remove, os.Stdout, fsFlags.Arg(0), *dryRun, *includeLegacy)
+	if closeErr := root.Close(); closeErr != nil {
+		return errors.Join(cleanErr, fmt.Errorf("closing cache repository: %w", closeErr))
+	}
+	return cleanErr
 }
 
 func doCacheClean(cfs g2.CacheFS, repoDir string) error {
