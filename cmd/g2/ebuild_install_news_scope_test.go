@@ -126,7 +126,7 @@ KEYWORDS="~amd64"
 		{"legacy package", []string{"--format", "json", "--only-tag", "news", repo, "app-misc/demo"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			out, err := captureStdout(t, func() error { return cfg.MainArgConfig.cmdLint(tc.args) })
+			out, err := captureStdout(t, func() error { return cfg.cmdLint(tc.args) })
 			var results []lints.LintResult
 			if jsonErr := json.Unmarshal([]byte(out), &results); jsonErr != nil {
 				t.Fatalf("lint JSON: %v\n%s", jsonErr, out)
