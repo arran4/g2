@@ -23,6 +23,12 @@ g2 ebuild explain "$fixture" > "$work/explain.txt"
 g2 ebuild deps "$fixture" > "$work/deps.txt"
 g2 lint list --format json > "$work/lints.json"
 g2 help > "$work/help.txt"
+g2 maintenance --help > "$work/maintenance-help.txt" 2>&1
+grep -F 'Interactive Portage workflow picker' "$work/maintenance-help.txt"
+if g2 maintenance </dev/null > "$work/maintenance-noninteractive.txt" 2>&1; then
+  echo 'Expected maintenance without a terminal to fail' >&2; exit 1
+fi
+grep -F 'requires an interactive terminal' "$work/maintenance-noninteractive.txt"
 [[ $(g2 versions compare 1.2-r1 gt 1.2) == "true" ]]
 [[ $(g2 layout-conf --repo test-repo repo-name get) == "test-repo" ]]
 g2 package index-overlay --out-dir "$work/index" test-repo

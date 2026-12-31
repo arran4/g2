@@ -12,6 +12,7 @@ The manual below is rendered directly from [`doc/g2.1.md`](https://github.com/ar
 | Recipes, revisions and metadata | [ebuild](#ebuild), [versions](#versions), [manifest](#manifest), [metadata](#metadata), [eclass](#eclass) |
 | Repository upkeep | [overlay](#overlay), [lint](#lint), [cache](#cache), [use](#use), [pkg-desc-index](#pkg-desc-index), [layout-conf](#layout-conf), [arch](#arch), [profile](#profile) |
 | Search and websites | [package](#package), [overlays](#overlays), [site](#site), [pipeline](#pipeline) |
+| Host maintenance | [maintenance](#maintenance) |
 | Local Portage configuration | [conf](#conf), [repos-conf](#repos-conf), [make-conf](#make-conf), [masks](#masks), [world](#world) |
 | Agent tooling | [skill](#skill) |
 
