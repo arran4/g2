@@ -38,6 +38,7 @@ func maintenanceWorkflows() []maintenanceWorkflow {
 		{id: "repos", group: "Daily", title: "List configured repositories", description: "Show the effective repo names with portageq."},
 		{id: "world", group: "Daily", title: "Update world", description: "Deep update with new/changed USE and build dependencies; Portage asks before merging.", mounts: true, notify: true},
 		{id: "world-plan", group: "Daily", title: "Plan world update", description: "Show the same update calculation without merging."},
+		{id: "world-check", group: "Daily", title: "Check world integrity", description: "Check world entries with emaint; report findings without removing or fixing anything."},
 		{id: "info", group: "Packages", title: "Inspect package", description: "Show Portage info for a single atom.", prompt: "Package atom (category/package)"},
 		{id: "install", group: "Packages", title: "Install package", description: "Merge selected atom and normally add it to world.", prompt: "Package atom (category/package)"},
 		{id: "update", group: "Packages", title: "Update package and dependencies", description: "Deep package update; ask before merging.", prompt: "Package atom (category/package)"},
@@ -115,6 +116,8 @@ func buildMaintenancePlan(w maintenanceWorkflow, input string) (maintenancePlan,
 		p.preview = []maintenanceStep{world(true)}
 	case "world-plan":
 		p.steps = []maintenanceStep{world(true)}
+	case "world-check":
+		p.steps = []maintenanceStep{read("emaint", "--check", "world")}
 	case "info", "install", "update", "oneshot":
 		a, err := atom()
 		if err != nil {
@@ -201,7 +204,7 @@ type maintenanceMountState struct{ configured, mounted bool }
 
 func parseMaintenanceMounts(fstab, mountinfo string) map[string]maintenanceMountState {
 	state := map[string]maintenanceMountState{"/boot": {}, "/efi": {}}
-	for _, line := range strings.Split(fstab, "\n") {
+	for line := range strings.SplitSeq(fstab, "\n") {
 		fields := strings.Fields(strings.SplitN(line, "#", 2)[0])
 		if len(fields) < 4 {
 			continue
@@ -211,7 +214,7 @@ func parseMaintenanceMounts(fstab, mountinfo string) map[string]maintenanceMount
 			state[fields[1]] = s
 		}
 	}
-	for _, line := range strings.Split(mountinfo, "\n") {
+	for line := range strings.SplitSeq(mountinfo, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 6 {
 			continue

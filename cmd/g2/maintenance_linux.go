@@ -109,7 +109,7 @@ func maintenanceKey(fd int) (string, error) {
 		if next != '[' && next != 'O' {
 			return "escape", nil
 		}
-		for i := 0; i < 12; i++ {
+		for range 12 {
 			c, ok, err := maintenanceByte(fd, 40)
 			if err != nil {
 				return "", err
@@ -263,7 +263,7 @@ func wrapMaintenance(s string, width int) []string {
 func wrapMaintenanceDescription(s string, width int) []string {
 	var rows []string
 	line := ""
-	for _, word := range strings.Fields(s) {
+	for word := range strings.FieldsSeq(s) {
 		if line != "" && len(line)+1+len(word) > width {
 			rows = append(rows, line)
 			line = ""
@@ -369,10 +369,7 @@ func (u *maintenanceUI) render(t *maintenanceTerminal, root bool, w, h int) {
 		list := u.visible()
 		line("Filter: " + u.filter + map[bool]string{true: "_", false: ""}[u.mode == "filter"])
 		body := h - 7
-		u.scroll = max(0, min(u.scroll, max(0, len(list)-body)))
-		if u.cursor < u.scroll {
-			u.scroll = u.cursor
-		}
+		u.scroll = min(u.cursor, max(0, min(u.scroll, max(0, len(list)-body))))
 		if u.cursor >= u.scroll+body {
 			u.scroll = u.cursor - body + 1
 		}
@@ -390,7 +387,7 @@ func (u *maintenanceUI) render(t *maintenanceTerminal, root bool, w, h int) {
 			}
 			detail = append(detail, "", "Enter to review exact commands.", "No commands run from this screen.")
 		}
-		for i := 0; i < body; i++ {
+		for i := range body {
 			index := u.scroll + i
 			row := ""
 			if index < len(list) {
