@@ -30,19 +30,21 @@ func (t *maintenanceTerminal) enter() error {
 	if t.original == nil {
 		t.original = s
 	}
-	fmt.Fprint(t.out, "\x1b[?1049h\x1b[?25l")
+	if _, err := fmt.Fprint(t.out, "\x1b[?1049h\x1b[?25l"); err != nil {
+		return errors.Join(err, t.leave())
+	}
 	return nil
 }
 func (t *maintenanceTerminal) leave() error {
 	if t.state == nil {
 		return nil
 	}
-	fmt.Fprint(t.out, "\x1b[?25h\x1b[?1049l")
+	_, outputErr := fmt.Fprint(t.out, "\x1b[?25h\x1b[?1049l")
 	err := term.Restore(int(t.in.Fd()), t.state)
 	if err == nil {
 		t.state = nil
 	}
-	return err
+	return errors.Join(outputErr, err)
 }
 func (t *maintenanceTerminal) size() (int, int) {
 	w, h, err := term.GetSize(int(t.in.Fd()))
@@ -182,7 +184,8 @@ func foregroundMaintenanceCommand(in, out, errout *os.File, program string, args
 		}
 		return exit.ExitCode()
 	}
-	fmt.Fprintf(errout, "Cannot run %s: %v\n", program, err)
+	// Keep the real launch-failure code even if stderr is unavailable.
+	_, _ = fmt.Fprintf(errout, "Cannot run %s: %v\n", program, err)
 	return 127
 }
 
@@ -338,17 +341,22 @@ func (u *maintenanceUI) reviewLines(root bool, width int) []string {
 	}
 	return lines
 }
-func (u *maintenanceUI) render(t *maintenanceTerminal, root bool, w, h int) {
-	fmt.Fprint(t.out, "\x1b[2J\x1b[H")
-	line := func(s string) { fmt.Fprint(t.out, clipMaintenance(s, w)+"\r\n") }
+func (u *maintenanceUI) render(t *maintenanceTerminal, root bool, w, h int) error {
+	_, outputErr := fmt.Fprint(t.out, "\x1b[2J\x1b[H")
+	line := func(s string) {
+		if outputErr == nil {
+			_, outputErr = fmt.Fprint(t.out, clipMaintenance(s, w)+"\r\n")
+		}
+	}
 	if h < 8 || w < 28 {
 		line("G2 maintenance - enlarge terminal")
 		line("q / Ctrl-C exits")
-		return
+		return outputErr
 	}
 	line(" G2  |  PORTAGE MAINTENANCE")
 	line(strings.Repeat("-", w))
-	if u.mode == "review" {
+	switch u.mode {
+	case "review":
 		lines := u.reviewLines(root, w-1)
 		body := h - 5
 		u.reviewScroll = max(0, min(u.reviewScroll, max(0, len(lines)-body)))
@@ -359,12 +367,12 @@ func (u *maintenanceUI) render(t *maintenanceTerminal, root bool, w, h int) {
 			line("")
 		}
 		line("r: run selected | p: preview | j/k: scroll | Esc: back")
-	} else if u.mode == "input" {
+	case "input":
 		line(u.plan.workflow.group + " / " + u.plan.workflow.title)
 		line(u.plan.workflow.prompt + ":")
 		line("> " + u.input + "_")
 		line("Enter: review | Esc: back")
-	} else {
+	default:
 		u.clamp()
 		list := u.visible()
 		line("Filter: " + u.filter + map[bool]string{true: "_", false: ""}[u.mode == "filter"])
@@ -425,6 +433,7 @@ func (u *maintenanceUI) render(t *maintenanceTerminal, root bool, w, h int) {
 	} else if u.last.summary != "" {
 		line("Last: " + u.last.summary)
 	}
+	return outputErr
 }
 
 func runMaintenanceTUI() error {
@@ -449,7 +458,9 @@ func runMaintenanceUI(t *maintenanceTerminal, r maintenanceRunner) (resultErr er
 	}()
 	u := maintenanceUI{workflows: maintenanceWorkflows(), mode: "menu"}
 	w, h := t.size()
-	u.render(t, r.root, w, h)
+	if err := u.render(t, r.root, w, h); err != nil {
+		return err
+	}
 	for {
 		key, err := maintenanceKey(int(t.in.Fd()))
 		if err != nil {
@@ -459,7 +470,9 @@ func runMaintenanceUI(t *maintenanceTerminal, r maintenanceRunner) (resultErr er
 		if key == "" {
 			if nw != w || nh != h {
 				w, h = nw, nh
-				u.render(t, r.root, w, h)
+				if err := u.render(t, r.root, w, h); err != nil {
+					return err
+				}
 			}
 			continue
 		}
@@ -590,7 +603,12 @@ func runMaintenanceUI(t *maintenanceTerminal, r maintenanceRunner) (resultErr er
 				if err := term.Restore(int(t.in.Fd()), t.original); err != nil {
 					return err
 				}
-				fmt.Fprintln(t.out, "Press Enter to return to the picker.")
+				if _, err := fmt.Fprintln(t.out, "Press Enter to return to the picker."); err != nil {
+					if u.last.code != 0 {
+						return &ExitError{Code: u.last.code, Err: errors.Join(errors.New(u.last.summary), err)}
+					}
+					return err
+				}
 				var b [1]byte
 				for {
 					if _, err := io.ReadFull(t.in, b[:]); err != nil {
@@ -611,6 +629,8 @@ func runMaintenanceUI(t *maintenanceTerminal, r maintenanceRunner) (resultErr er
 				u.message = ""
 			}
 		}
-		u.render(t, r.root, w, h)
+		if err := u.render(t, r.root, w, h); err != nil {
+			return err
+		}
 	}
 }

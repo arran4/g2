@@ -271,3 +271,17 @@ func TestMaintenancePTY(t *testing.T) {
 		})
 	}
 }
+
+func TestMaintenanceRenderWriteFailure(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "closed-output")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	u := maintenanceUI{workflows: maintenanceWorkflows(), mode: "menu"}
+	if err := u.render(&maintenanceTerminal{out: f}, false, 100, 24); err == nil {
+		t.Fatal("render succeeded without writable output")
+	}
+}

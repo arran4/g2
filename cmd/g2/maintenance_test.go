@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"reflect"
 	"strings"
 	"testing"
@@ -144,5 +145,26 @@ func TestMaintenanceExecution(t *testing.T) {
 				t.Fatalf("commands %q, result %+v, output %s", got, result, out.String())
 			}
 		})
+	}
+}
+
+type maintenanceBrokenWriter struct{}
+
+func (maintenanceBrokenWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func TestMaintenanceDiagnosticWriteFailurePreservesCommandResult(t *testing.T) {
+	for _, code := range []int{0, 128, 130} {
+		calls := 0
+		r := maintenanceRunner{out: maintenanceBrokenWriter{}, run: func(program string, args []string) int {
+			calls++
+			if program != "emaint" || !reflect.DeepEqual(args, []string{"--check", "world"}) {
+				t.Fatalf("unexpected command: %s %q", program, args)
+			}
+			return code
+		}}
+		result := r.execute(testMaintenancePlan(t, "world-check", ""), false, nil, false)
+		if calls != 1 || result.code != code {
+			t.Fatalf("diagnostic write changed workflow result: calls=%d result=%+v", calls, result)
+		}
 	}
 }

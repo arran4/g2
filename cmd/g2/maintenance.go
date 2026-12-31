@@ -257,6 +257,8 @@ func (r maintenanceRunner) execute(plan maintenancePlan, preview bool, mounts ma
 		}
 		steps = append(prefix, steps...)
 	}
+	// These messages supplement the foreground command's own output. A
+	// diagnostic write failure must not replace the actual command status.
 	result := maintenanceResult{summary: "No commands selected"}
 	failed := 0
 	var repoResults []string
@@ -265,18 +267,18 @@ func (r maintenanceRunner) execute(plan maintenancePlan, preview bool, mounts ma
 			state, err := r.mountState()
 			if err != nil || !state[s.mount].configured {
 				result = maintenanceResult{code: 1, summary: "Mount configuration unavailable or changed: " + s.mount}
-				fmt.Fprintln(r.out, result.summary)
+				_, _ = fmt.Fprintln(r.out, result.summary)
 				break
 			}
 			if state[s.mount].mounted {
-				fmt.Fprintln(r.out, "Already mounted, skipping:", s.mount)
+				_, _ = fmt.Fprintln(r.out, "Already mounted, skipping:", s.mount)
 				continue
 			}
 		}
-		fmt.Fprintf(r.out, "\n$ %s\n", displayMaintenanceStep(s, r.root))
+		_, _ = fmt.Fprintf(r.out, "\n$ %s\n", displayMaintenanceStep(s, r.root))
 		program, args := maintenanceCommand(s, r.root)
 		code := r.run(program, args)
-		fmt.Fprintf(r.out, "Exit %d: %s\n", code, displayMaintenanceStep(s, r.root))
+		_, _ = fmt.Fprintf(r.out, "Exit %d: %s\n", code, displayMaintenanceStep(s, r.root))
 		if plan.workflow.independent {
 			repoResults = append(repoResults, fmt.Sprintf("%s:%d", s.args[len(s.args)-1], code))
 		}
@@ -301,14 +303,14 @@ func (r maintenanceRunner) execute(plan maintenancePlan, preview bool, mounts ma
 	if len(repoResults) > 0 {
 		result.summary += " | " + strings.Join(repoResults, ", ")
 	}
-	fmt.Fprintln(r.out, result.summary)
+	_, _ = fmt.Fprintln(r.out, result.summary)
 	if notify && !r.root {
 		message := "Commands exited successfully (exit 0)"
 		if result.code != 0 {
 			message = fmt.Sprintf("Failed or interrupted (exit %d)", result.code)
 		}
 		if code := r.run("notify-send", []string{"G2: " + plan.workflow.title, message}); code != 0 {
-			fmt.Fprintf(r.out, "Notification unavailable (exit %d); workflow result unchanged.\n", code)
+			_, _ = fmt.Fprintf(r.out, "Notification unavailable (exit %d); workflow result unchanged.\n", code)
 		}
 	}
 	return result
@@ -317,7 +319,8 @@ func (r maintenanceRunner) execute(plan maintenancePlan, preview bool, mounts ma
 func (cfg *MainArgConfig) cmdMaintenance(args []string) error {
 	fs := flag.NewFlagSet("maintenance", flag.ContinueOnError)
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "Usage: g2 maintenance\nInteractive Portage workflow picker (Linux terminal). Opening it performs no privileged action.\nUse j/k or arrow keys, / to filter, Enter to review, p to preview, r to run, q to quit.")
+		// FlagSet.Usage has no error result; help is best-effort.
+		_, _ = fmt.Fprintln(fs.Output(), "Usage: g2 maintenance\nInteractive Portage workflow picker (Linux terminal). Opening it performs no privileged action.\nUse j/k or arrow keys, / to filter, Enter to review, p to preview, r to run, q to quit.")
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
