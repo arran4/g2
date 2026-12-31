@@ -64,7 +64,7 @@ if "https://pkg.go.dev/github.com/arran4/g2" not in (root / "llms.txt").read_tex
     errors.append("llms.txt: missing Go package API reference link")
 
 reference = Page(root / "reference/index.html")
-for command in ("ebuild", "manifest", "lint", "cache", "world", "skill", "versions", "layout-conf"):
+for command in ("ebuild", "manifest", "lint", "cache", "world", "maintenance", "skill", "versions", "layout-conf"):
     if command not in reference.ids:
         errors.append(f"Missing rendered manual heading: {command}")
 
