@@ -50,7 +50,7 @@ choices and r to run. Portage still asks before merging by default. Local packag
 search prioritises names over partial categories; the native screenshot below
 uses synthetic package metadata.
 
-![Native daily update wizard](/images/g2-lazy-daily.png)
+![Native daily update wizard](../images/g2-lazy-daily.png)
 
 The optional boot/EFI cleanup only applies to mounts created by that run and
 requires approval. Read the [manual reference](../reference/#lazy) for details.
