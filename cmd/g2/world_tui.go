@@ -42,19 +42,22 @@ func runWorldTUI(path string, lines []string) error {
 		// Clear screen and reset cursor
 		fmt.Print("\033[2J\033[H")
 
-		fmt.Print("Manage Portage World List\r\n")
-		fmt.Print("q: quit | s: save | j/k: down/up | c/Space: toggle comment | d: delete | a: add | e: edit | /: filter\r\n")
-		fmt.Print(strings.Repeat("-", 60) + "\r\n")
-
 		termWidth, termHeight, err := term.GetSize(int(os.Stdin.Fd()))
 		if err != nil {
 			termHeight = 24
 			termWidth = 80
 		}
-		_ = termWidth
+		if termWidth < 40 || termHeight < 12 {
+			fmt.Print("G2 world: enlarge terminal (40×12 minimum)\r\n")
+			return
+		}
+		fmt.Println(lazyClip("G2 world · Edit selected packages (no emerge)", termWidth-1) + "\r")
+		fmt.Println(lazyClip("↑↓/j/k move | Space/c toggle | d delete | a add | e edit | / filter", termWidth-1) + "\r")
+		fmt.Println(lazyClip("s/Enter save & exit | q/Esc discard | Ctrl-C quit", termWidth-1) + "\r")
+		fmt.Print("+" + lazyPad(" World entries ", termWidth-3) + "+\r\n")
 
-		// 3 header lines, 1 or 2 footer lines depending on mode
-		listHeight = termHeight - 4
+		// Header and bottom list border, plus prompts.
+		listHeight = termHeight - 6
 		if mode == "insert" || mode == "filter" || strings.HasPrefix(mode, "prompt_") || filterQuery != "" {
 			listHeight -= 2
 		}
@@ -62,13 +65,7 @@ func runWorldTUI(path string, lines []string) error {
 			listHeight = 1
 		}
 
-		filteredIndices = nil
-		filterQueryLower := strings.ToLower(filterQuery)
-		for i, line := range lines {
-			if filterQuery == "" || strings.Contains(strings.ToLower(line), filterQueryLower) {
-				filteredIndices = append(filteredIndices, i)
-			}
-		}
+		filteredIndices = worldRankIndices(lines, filterQuery)
 
 		if cursor >= len(filteredIndices) && len(filteredIndices) > 0 {
 			cursor = len(filteredIndices) - 1
@@ -89,46 +86,45 @@ func runWorldTUI(path string, lines []string) error {
 			if i < scrollOffset || i >= scrollOffset+listHeight {
 				continue
 			}
+			prefix := "   "
 			if i == cursor {
-				fmt.Print(" > ")
-			} else {
-				fmt.Print("   ")
+				prefix = " > "
 			}
-
-			line := lines[realIdx]
-			if strings.HasPrefix(strings.TrimSpace(line), "#") {
-				fmt.Printf("\033[32m%s\033[0m\r\n", line) // Green for comments
+			line := prefix + lines[realIdx]
+			if strings.HasPrefix(strings.TrimSpace(lines[realIdx]), "#") {
+				fmt.Printf("|\033[32m%s\033[0m|\r\n", lazyPad(line, termWidth-3))
 			} else {
-				fmt.Printf("%s\r\n", line)
+				fmt.Printf("|%s|\r\n", lazyPad(line, termWidth-3))
 			}
 		}
+		fmt.Print("+" + strings.Repeat("-", termWidth-3) + "+\r\n")
 
 		if mode == "insert" {
-			fmt.Print(strings.Repeat("-", 60) + "\r\n")
-			fmt.Printf("New entry: %s_\r\n", inputBuffer)
+			fmt.Print(strings.Repeat("-", termWidth-1) + "\r\n")
+			fmt.Printf("%s\r\n", lazyClip("New entry: "+inputBuffer+"_", termWidth-1))
 		} else if mode == "prompt_version" {
-			fmt.Print(strings.Repeat("-", 60) + "\r\n")
-			fmt.Printf("Versions (space-separated, blank for none): %s_\r\n", inputBuffer)
+			fmt.Print(strings.Repeat("-", termWidth-1) + "\r\n")
+			fmt.Printf("%s\r\n", lazyClip("Versions (space-separated, blank for none): "+inputBuffer+"_", termWidth-1))
 		} else if mode == "prompt_comment_after" {
-			fmt.Print(strings.Repeat("-", 60) + "\r\n")
-			fmt.Printf("Comment: %s_\r\n", inputBuffer)
+			fmt.Print(strings.Repeat("-", termWidth-1) + "\r\n")
+			fmt.Printf("%s\r\n", lazyClip("Comment: "+inputBuffer+"_", termWidth-1))
 		} else if mode == "prompt_comment_before" {
-			fmt.Print(strings.Repeat("-", 60) + "\r\n")
-			fmt.Printf("Comment: %s_\r\n", inputBuffer)
+			fmt.Print(strings.Repeat("-", termWidth-1) + "\r\n")
+			fmt.Printf("%s\r\n", lazyClip("Comment: "+inputBuffer+"_", termWidth-1))
 		} else if mode == "prompt_replace" {
-			fmt.Print(strings.Repeat("-", 60) + "\r\n")
-			fmt.Printf("Line: %s_\r\n", inputBuffer)
+			fmt.Print(strings.Repeat("-", termWidth-1) + "\r\n")
+			fmt.Printf("%s\r\n", lazyClip("Line: "+inputBuffer+"_", termWidth-1))
 		} else if mode == "filter" || filterQuery != "" {
-			fmt.Print(strings.Repeat("-", 60) + "\r\n")
+			fmt.Print(strings.Repeat("-", termWidth-1) + "\r\n")
 			if mode == "filter" {
-				fmt.Printf("Filter: %s_\r\n", filterQuery)
+				fmt.Printf("%s\r\n", lazyClip("Filter: "+filterQuery+"_  [Enter/Esc: keep filter]", termWidth-1))
 			} else {
-				fmt.Printf("Filter: %s\r\n", filterQuery)
+				fmt.Printf("%s\r\n", lazyClip("Filter: "+filterQuery+"  [/ to change, F clears]", termWidth-1))
 			}
 		}
 
 		if mode == "edit_modal" {
-			modalWidth := 60
+			modalWidth := min(60, termWidth-1)
 			modalHeight := len(editModalOptions) + 4
 			startX := max((termWidth-modalWidth)/2+1, 1)
 			startY := max((termHeight-modalHeight)/2+1, 1)
@@ -140,8 +136,7 @@ func runWorldTUI(path string, lines []string) error {
 					fmt.Print("+" + strings.Repeat("-", modalWidth-2) + "+")
 				case 1:
 					title := " Edit Entry "
-					padding := (modalWidth - 2 - len(title)) / 2
-					fmt.Print("|" + strings.Repeat(" ", padding) + title + strings.Repeat(" ", modalWidth-2-padding-len(title)) + "|")
+					fmt.Print("|" + lazyPad(title, modalWidth-2) + "|")
 				case 2:
 					fmt.Print("|" + strings.Repeat(" ", modalWidth-2) + "|")
 				default:
@@ -151,12 +146,7 @@ func runWorldTUI(path string, lines []string) error {
 						prefix = " > "
 					}
 					text := prefix + editModalOptions[optIdx]
-					padding := modalWidth - 2 - len(text)
-					if padding < 0 {
-						padding = 0
-						text = text[:modalWidth-2]
-					}
-					fmt.Print("|" + text + strings.Repeat(" ", padding) + "|")
+					fmt.Print("|" + lazyPad(text, modalWidth-2) + "|")
 				}
 			}
 			// Reset cursor position to avoid flickering around the modal
@@ -211,6 +201,9 @@ func runWorldTUI(path string, lines []string) error {
 				return err
 			}
 
+			if n == 1 && buf[0] == 3 {
+				return nil
+			}
 			if mode == "edit_modal" {
 				if n == 1 {
 					switch buf[0] {
@@ -299,6 +292,10 @@ func runWorldTUI(path string, lines []string) error {
 						}
 						mode = "normal"
 					case 13: // Enter
+						if mode == "filter" {
+							mode = "normal"
+							continue
+						}
 						if mode == "insert" {
 							if strings.TrimSpace(inputBuffer) != "" {
 								if len(filteredIndices) == 0 || cursor >= len(filteredIndices) {
@@ -453,6 +450,10 @@ func runWorldTUI(path string, lines []string) error {
 						}
 					case '/': // Filter
 						mode = "filter"
+					case 'F': // Clear filter
+						filterQuery = ""
+						cursor = 0
+						scrollOffset = 0
 					}
 				} else if n >= 3 && buf[0] == 27 && buf[1] == 91 {
 					// Handle escape sequences

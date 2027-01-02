@@ -94,6 +94,13 @@ module's help and numbered choices to guide native list/show/read/set commands.
 
 ![Native package search](docs/static/images/g2-lazy-packages.png)
 
+The existing world-file editor uses the same ranked package search in its display,
+but saving still preserves original line order. The extra native screenshots in
+the [Portage guide](docs/content/portage-config.md#guided-daily-maintenance) show
+USE inspection, eselect choices and the world editor.
+
+![Native world editor with ranked filter](docs/static/images/g2-world-ranked.png)
+
 See [the manual](doc/g2.1.md#lazy) and [Portage configuration](docs/content/portage-config.md#guided-daily-maintenance).
 
 ### `maintenance`

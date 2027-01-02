@@ -57,6 +57,17 @@ a separate G2-managed package-specific configuration file after explicit confirm
 masked/forced flags remain read-only. Eselect discovers installed modules and their
 available operations rather than guessing module settings.
 
+![Native USE inspection, read-only synthetic fixture](../images/g2-lazy-use.png)
+
+![Native eselect profile choices from fixture](../images/g2-lazy-eselect.png)
+
+The existing world-file editor's ranked filter shares the wizard's search logic,
+while edits still target the original file line. Saving preserves the original
+order. These are actual terminal captures from isolated synthetic fixtures, not
+a claim that a real Gentoo configuration was changed.
+
+![Native world-file filter](../images/g2-world-ranked.png)
+
 The optional boot/EFI cleanup only applies to mounts created by that run and
 requires approval. Read the [manual reference](../reference/#lazy) for details.
 
