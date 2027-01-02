@@ -6,6 +6,7 @@ on:
       - 'cmd/g2/lazy*.go'
       - 'cmd/g2/maintenance*.go'
       - 'cmd/g2/main.go'
+      - 'cmd/g2/world*.go'
       - '.github/workflows/lazy.yml'
 
 permissions:
@@ -23,6 +24,6 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Test wizard and existing maintenance terminal
-        run: go test ./cmd/g2 -run '^Test(Lazy|Maintenance)' -count=1 -v
+        run: go test ./cmd/g2 -run '^Test(Lazy|Maintenance|World)' -count=1 -v
       - name: Vet command package
         run: go vet ./cmd/g2
