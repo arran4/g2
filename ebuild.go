@@ -246,24 +246,24 @@ func (e *Ebuild) String() string {
 
 // ParseEbuild parses an ebuild file with the specified mode.
 func ParseEbuild(fsys fs.FS, path string, mode ParsingMode) (*Ebuild, error) {
-	e := &Ebuild{
-		Path: path,
-		Vars: make(map[string]string),
-		Mode: mode,
-	}
-
-	// Always parse metadata from filename
-	vars := ParseEbuildVariables(path)
-	maps.Copy(e.Vars, vars)
-
 	if mode == ParseMetadataOnly {
-		return e, nil
+		return ParseEbuildContent(path, nil, mode)
 	}
-
 	contentBytes, err := fs.ReadFile(fsys, path)
 	if err != nil {
 		return nil, fmt.Errorf("reading file %s: %w", path, err)
 	}
+	return ParseEbuildContent(path, contentBytes, mode)
+}
+
+// ParseEbuildContent parses in-memory ebuild bytes without executing shell code.
+func ParseEbuildContent(path string, contentBytes []byte, mode ParsingMode) (*Ebuild, error) {
+	e := &Ebuild{Path: path, Vars: make(map[string]string), Mode: mode}
+	maps.Copy(e.Vars, ParseEbuildVariables(path))
+	if mode == ParseMetadataOnly {
+		return e, nil
+	}
+
 	content := string(contentBytes)
 	e.RawText = content
 

@@ -169,6 +169,7 @@ func (cfg *MainArgConfig) cmdManifest(args []string) error {
 		fmt.Printf("Usage:\n")
 		fmt.Printf("\t%s\n", strings.Join(cfg.Args, " "))
 		fmt.Printf("\t\t %s \t\t %s\n", "upsert-from-url", "To update or insert Manifest entries streamed from a URL")
+		fmt.Printf("\t\t %s \t\t %s\n", "generate", "Stream a file or ebuild DIST sources into stdout or an output file")
 		fmt.Printf("\t\t %s \t\t %s\n", "verify", "To verify the manifest against ebuild files")
 		fmt.Printf("\t\t %s \t\t %s\n", "clean", "To clean up the manifest from unused entries")
 	}
@@ -233,6 +234,8 @@ func (cfg *MainArgConfig) cmdManifest(args []string) error {
 	}
 
 	switch cmd {
+	case "generate":
+		return config.cmdManifestGenerate(fs.Args()[1:], getHashes(), os.Stdout, http.DefaultClient)
 	case "upsert-from-url":
 		urlArgs := fs.Args()[1:]
 		hashes := getHashes()
