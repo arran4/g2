@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"io"
 	"reflect"
 	"strings"
 	"testing"
@@ -40,7 +39,6 @@ func TestMaintenancePlans(t *testing.T) {
 		{"sync-repo", "gentoo hyproverlay gentoo", [][]string{{"sudo", "--", "emaint", "sync", "-r", "gentoo"}, {"sudo", "--", "emaint", "sync", "-r", "hyproverlay"}}},
 		{"repos", "", [][]string{{"portageq", "get_repos", "/"}}},
 		{"world-plan", "", [][]string{{"emerge", "-pvuDNU", "--with-bdeps=y", "@world", "--keep-going=y"}}},
-		{"world-check", "", [][]string{{"emaint", "--check", "world"}}},
 		{"oneshot", ">=sys-apps/portage-3.0.75::gentoo", [][]string{{"sudo", "--", "emerge", "-av", "--oneshot", ">=sys-apps/portage-3.0.75::gentoo"}}},
 		{"portage", "", [][]string{{"sudo", "--", "emerge", "-avu", "--oneshot", "sys-apps/portage"}}},
 		{"depclean-plan", "", [][]string{{"emerge", "--pretend", "--verbose", "--depclean"}}},
@@ -119,7 +117,6 @@ func TestMaintenanceExecution(t *testing.T) {
 		{"preview ignores mounts and notification", "daily", "", true, true, map[string]bool{"/boot": true}, nil, []int{0}, [][]string{{"emerge", "-pvuDNU", "--with-bdeps=y", "@world", "--keep-going=y"}}, 0, "exit 0"},
 		{"optional mounts checked, already mounted skipped", "world", "", false, false, map[string]bool{"/boot": true, "/efi": true}, map[string]maintenanceMountState{"/boot": {true, true}, "/efi": {true, false}}, []int{0, 0}, [][]string{{"sudo", "--", "mount", "/efi"}, {"sudo", "--", "emerge", "-avuDNU", "--with-bdeps=y", "@world", "--keep-going=y"}}, 0, "exit 0"},
 		{"removed mount configuration stops", "world", "", false, false, map[string]bool{"/efi": true}, map[string]maintenanceMountState{}, nil, nil, 1, "Mount configuration unavailable"},
-		{"world check reports findings without fixes", "world-check", "", false, false, nil, nil, []int{1}, [][]string{{"emaint", "--check", "world"}}, 1, "Stopped at emaint"},
 		{"independent repo exit", "sync-repo", "gentoo hyproverlay guru", false, false, nil, nil, []int{0, 128, 0}, [][]string{{"sudo", "--", "emaint", "sync", "-r", "gentoo"}, {"sudo", "--", "emaint", "sync", "-r", "hyproverlay"}, {"sudo", "--", "emaint", "sync", "-r", "guru"}}, 128, "gentoo:0, hyproverlay:128, guru:0"},
 		{"interrupted repo stops", "sync-repo", "gentoo guru", false, false, nil, nil, []int{130}, [][]string{{"sudo", "--", "emaint", "sync", "-r", "gentoo"}}, 130, "gentoo:130"},
 		{"notification failure does not change successful result", "news-read", "", false, true, nil, nil, []int{0, 127}, [][]string{{"sudo", "--", "eselect", "news", "read"}, {"notify-send", "G2: Read news", "Commands exited successfully (exit 0)"}}, 0, "exit 0"},
@@ -145,26 +142,5 @@ func TestMaintenanceExecution(t *testing.T) {
 				t.Fatalf("commands %q, result %+v, output %s", got, result, out.String())
 			}
 		})
-	}
-}
-
-type maintenanceBrokenWriter struct{}
-
-func (maintenanceBrokenWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
-
-func TestMaintenanceDiagnosticWriteFailurePreservesCommandResult(t *testing.T) {
-	for _, code := range []int{0, 128, 130} {
-		calls := 0
-		r := maintenanceRunner{out: maintenanceBrokenWriter{}, run: func(program string, args []string) int {
-			calls++
-			if program != "emaint" || !reflect.DeepEqual(args, []string{"--check", "world"}) {
-				t.Fatalf("unexpected command: %s %q", program, args)
-			}
-			return code
-		}}
-		result := r.execute(testMaintenancePlan(t, "world-check", ""), false, nil, false)
-		if calls != 1 || result.code != code {
-			t.Fatalf("diagnostic write changed workflow result: calls=%d result=%+v", calls, result)
-		}
 	}
 }

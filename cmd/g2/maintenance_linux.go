@@ -133,6 +133,8 @@ func maintenanceKey(fd int) (string, error) {
 					return "home", nil
 				case 'F':
 					return "end", nil
+				case 'Z':
+					return "shift-tab", nil
 				}
 				return "", nil
 			}

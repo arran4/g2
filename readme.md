@@ -75,6 +75,24 @@ Inspect failures and missing data rather than suppressing them. Cache and eclass
 
 ## Modules & Commands
 
+### `lazy`
+
+Run `g2 lazy` on a Gentoo Linux terminal for a keyboard-first daily maintenance wizard.
+Choose Sync + merge, Sync, Emerge (Update or Install), or Dispatch. The exact command
+sequence stays at the bottom while changing presets, flags, targets, and optional mounts.
+Press Tab/Shift+Tab to change sections, arrows or j/k to move, Space to toggle, Enter to
+choose, and r to run the visible plan. Native Portage ask prompts remain in control.
+
+![Native daily update wizard](docs/static/images/g2-lazy-daily.png)
+
+Search locally installed repository metadata for packages (name, complete atom, or description).
+Partial category matches have lower priority than package-name matches; exact categories are
+supported. The screenshots show real TUI output using synthetic Portage metadata.
+
+![Native package search](docs/static/images/g2-lazy-packages.png)
+
+See [the manual](doc/g2.1.md#lazy) and [Portage configuration](docs/content/portage-config.md#guided-daily-maintenance).
+
 ### `maintenance`
 
 Run `g2 maintenance` in a Linux terminal as your normal user to pick a Portage workflow without memorising a long command line. Use j/k or arrows to browse, Tab to jump categories, `/` to filter, and Enter to review the exact command. In the review, `p` runs an available non-merging preview, `r` runs the selected command, and Esc returns. The initial menu runs nothing.

@@ -52,6 +52,10 @@ type maintenancePTY struct {
 
 func openMaintenancePTY(t *testing.T, root string) *maintenancePTY {
 	t.Helper()
+	return openMaintenancePTYFor(t, root, "TestMaintenancePTYHelper")
+}
+func openMaintenancePTYFor(t *testing.T, root, helper string) *maintenancePTY {
+	t.Helper()
 	fd, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY, 0)
 	if err != nil {
 		t.Skipf("PTY unavailable: %v", err)
@@ -77,7 +81,7 @@ func openMaintenancePTY(t *testing.T, root string) *maintenancePTY {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestMaintenancePTYHelper$")
+	cmd := exec.Command(os.Args[0], "-test.run=^"+helper+"$")
 	cmd.Env = append(os.Environ(), "G2_MAINTENANCE_PTY_HELPER=1", "PATH="+root+":/usr/bin:/bin", "MAINT_FAKE_LOG="+filepath.Join(root, "calls"))
 	cmd.Stdin = slave
 	cmd.Stdout = slave

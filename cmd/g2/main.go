@@ -71,6 +71,7 @@ func main() {
 		fmt.Printf("\t\t %s \t\t %s\n", "skill", "manage agent skills")
 		fmt.Printf("\t\t %s \t\t %s\n", "world", "manage the portage world file via TUI")
 		fmt.Printf("\t\t %s \t\t %s\n", "maintenance", "interactive Portage workflow picker")
+		fmt.Printf("\t\t %s \t\t %s\n", "lazy", "guided Portage command wizard")
 		fmt.Printf("\t\t %s \t\t %s\n", "pipeline", "evaluates a data extraction pipeline expression")
 	}
 	if err := fs.Parse(os.Args); err != nil {
@@ -107,6 +108,8 @@ func main() {
 		err = cfg.cmdWorld(fs.Args()[2:])
 	case "maintenance":
 		err = cfg.cmdMaintenance(fs.Args()[2:])
+	case "lazy":
+		err = cfg.cmdLazy(fs.Args()[2:])
 	case "manifest":
 		logPrefix = "generate"
 		err = cfg.cmdManifest(fs.Args()[2:])
