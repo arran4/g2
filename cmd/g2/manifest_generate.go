@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -57,9 +58,11 @@ func openManifestSource(ctx context.Context, client *http.Client, src string) (i
 			return nil, err
 		}
 		info, err := f.Stat()
-		if err != nil || !info.Mode().IsRegular() {
-			f.Close()
-			return nil, fmt.Errorf("source must be a regular file")
+		if err != nil {
+			return nil, errors.Join(err, f.Close())
+		}
+		if !info.Mode().IsRegular() {
+			return nil, errors.Join(fmt.Errorf("source must be a regular file"), f.Close())
 		}
 		return f, nil
 	}
@@ -73,8 +76,7 @@ func openManifestSource(ctx context.Context, client *http.Client, src string) (i
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK || (resp.Header.Get("Content-Encoding") != "" && resp.Header.Get("Content-Encoding") != "identity") {
-		resp.Body.Close()
-		return nil, fmt.Errorf("expected HTTP 200 and unencoded artifact; got %s", resp.Status)
+		return nil, errors.Join(fmt.Errorf("expected HTTP 200 and unencoded artifact; got %s", resp.Status), resp.Body.Close())
 	}
 	return resp.Body, nil
 }

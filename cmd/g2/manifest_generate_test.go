@@ -22,12 +22,18 @@ func TestManifestGenerate(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/demo-1.0.ebuild":
-			fmt.Fprintf(w, "EAPI=8\nSRC_URI=%q\n", "http://"+r.Host+"/download?token=x -> demo.tar.gz")
+			if _, err := fmt.Fprintf(w, "EAPI=8\nSRC_URI=%q\n", "http://"+r.Host+"/download?token=x -> demo.tar.gz"); err != nil {
+				t.Errorf("write fixture ebuild: %v", err)
+			}
 		case "/download":
-			fmt.Fprint(w, "abc")
+			if _, err := fmt.Fprint(w, "abc"); err != nil {
+				t.Errorf("write fixture body: %v", err)
+			}
 		case "/truncated":
 			w.Header().Set("Content-Length", "8")
-			fmt.Fprint(w, "abc")
+			if _, err := fmt.Fprint(w, "abc"); err != nil {
+				t.Errorf("write fixture body: %v", err)
+			}
 		default:
 			http.NotFound(w, r)
 		}
