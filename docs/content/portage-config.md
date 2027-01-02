@@ -41,6 +41,20 @@ g2 world --location /path/to/world-copy query app-misc
 
 World `add`, `delete`, `enable` and `disable` change that file. `g2 world --location /path/to/world-copy tui` is an interactive terminal application; do not invoke it in unattended scripts. None of these commands actually resolves dependencies or merges packages.
 
+## Guided daily maintenance
+
+Run `g2 lazy` in a Gentoo Linux terminal to configure Sync + merge, standalone
+Sync, separate Emerge Update or Install, and Dispatch workflows with a continuously
+visible exact command. Use Tab/Shift+Tab for sections, Space for flags, Enter for
+choices and r to run. Portage still asks before merging by default. Local package
+search prioritises names over partial categories; the native screenshot below
+uses synthetic package metadata.
+
+![Native daily update wizard](../images/g2-lazy-daily.png)
+
+The optional boot/EFI cleanup only applies to mounts created by that run and
+requires approval. Read the [manual reference](../reference/#lazy) for details.
+
 ## Run maintenance workflows
 
 On a Gentoo Linux terminal, launch `g2 maintenance` without sudo. Unlike the world-file editor, this picker can actually invoke Portage and eselect, but it runs nothing simply by opening the menu or reviewing a workflow.

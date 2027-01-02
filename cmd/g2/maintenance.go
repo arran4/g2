@@ -38,7 +38,6 @@ func maintenanceWorkflows() []maintenanceWorkflow {
 		{id: "repos", group: "Daily", title: "List configured repositories", description: "Show the effective repo names with portageq."},
 		{id: "world", group: "Daily", title: "Update world", description: "Deep update with new/changed USE and build dependencies; Portage asks before merging.", mounts: true, notify: true},
 		{id: "world-plan", group: "Daily", title: "Plan world update", description: "Show the same update calculation without merging."},
-		{id: "world-check", group: "Daily", title: "Check world integrity", description: "Check world entries with emaint; report findings without removing or fixing anything."},
 		{id: "info", group: "Packages", title: "Inspect package", description: "Show Portage info for a single atom.", prompt: "Package atom (category/package)"},
 		{id: "install", group: "Packages", title: "Install package", description: "Merge selected atom and normally add it to world.", prompt: "Package atom (category/package)"},
 		{id: "update", group: "Packages", title: "Update package and dependencies", description: "Deep package update; ask before merging.", prompt: "Package atom (category/package)"},
@@ -116,8 +115,6 @@ func buildMaintenancePlan(w maintenanceWorkflow, input string) (maintenancePlan,
 		p.preview = []maintenanceStep{world(true)}
 	case "world-plan":
 		p.steps = []maintenanceStep{world(true)}
-	case "world-check":
-		p.steps = []maintenanceStep{read("emaint", "--check", "world")}
 	case "info", "install", "update", "oneshot":
 		a, err := atom()
 		if err != nil {
@@ -204,7 +201,7 @@ type maintenanceMountState struct{ configured, mounted bool }
 
 func parseMaintenanceMounts(fstab, mountinfo string) map[string]maintenanceMountState {
 	state := map[string]maintenanceMountState{"/boot": {}, "/efi": {}}
-	for line := range strings.SplitSeq(fstab, "\n") {
+	for _, line := range strings.Split(fstab, "\n") {
 		fields := strings.Fields(strings.SplitN(line, "#", 2)[0])
 		if len(fields) < 4 {
 			continue
@@ -214,7 +211,7 @@ func parseMaintenanceMounts(fstab, mountinfo string) map[string]maintenanceMount
 			state[fields[1]] = s
 		}
 	}
-	for line := range strings.SplitSeq(mountinfo, "\n") {
+	for _, line := range strings.Split(mountinfo, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 6 {
 			continue
@@ -257,8 +254,6 @@ func (r maintenanceRunner) execute(plan maintenancePlan, preview bool, mounts ma
 		}
 		steps = append(prefix, steps...)
 	}
-	// These messages supplement the foreground command's own output. A
-	// diagnostic write failure must not replace the actual command status.
 	result := maintenanceResult{summary: "No commands selected"}
 	failed := 0
 	var repoResults []string
@@ -267,18 +262,18 @@ func (r maintenanceRunner) execute(plan maintenancePlan, preview bool, mounts ma
 			state, err := r.mountState()
 			if err != nil || !state[s.mount].configured {
 				result = maintenanceResult{code: 1, summary: "Mount configuration unavailable or changed: " + s.mount}
-				_, _ = fmt.Fprintln(r.out, result.summary)
+				fmt.Fprintln(r.out, result.summary)
 				break
 			}
 			if state[s.mount].mounted {
-				_, _ = fmt.Fprintln(r.out, "Already mounted, skipping:", s.mount)
+				fmt.Fprintln(r.out, "Already mounted, skipping:", s.mount)
 				continue
 			}
 		}
-		_, _ = fmt.Fprintf(r.out, "\n$ %s\n", displayMaintenanceStep(s, r.root))
+		fmt.Fprintf(r.out, "\n$ %s\n", displayMaintenanceStep(s, r.root))
 		program, args := maintenanceCommand(s, r.root)
 		code := r.run(program, args)
-		_, _ = fmt.Fprintf(r.out, "Exit %d: %s\n", code, displayMaintenanceStep(s, r.root))
+		fmt.Fprintf(r.out, "Exit %d: %s\n", code, displayMaintenanceStep(s, r.root))
 		if plan.workflow.independent {
 			repoResults = append(repoResults, fmt.Sprintf("%s:%d", s.args[len(s.args)-1], code))
 		}
@@ -303,14 +298,14 @@ func (r maintenanceRunner) execute(plan maintenancePlan, preview bool, mounts ma
 	if len(repoResults) > 0 {
 		result.summary += " | " + strings.Join(repoResults, ", ")
 	}
-	_, _ = fmt.Fprintln(r.out, result.summary)
+	fmt.Fprintln(r.out, result.summary)
 	if notify && !r.root {
 		message := "Commands exited successfully (exit 0)"
 		if result.code != 0 {
 			message = fmt.Sprintf("Failed or interrupted (exit %d)", result.code)
 		}
 		if code := r.run("notify-send", []string{"G2: " + plan.workflow.title, message}); code != 0 {
-			_, _ = fmt.Fprintf(r.out, "Notification unavailable (exit %d); workflow result unchanged.\n", code)
+			fmt.Fprintf(r.out, "Notification unavailable (exit %d); workflow result unchanged.\n", code)
 		}
 	}
 	return result
@@ -319,8 +314,7 @@ func (r maintenanceRunner) execute(plan maintenancePlan, preview bool, mounts ma
 func (cfg *MainArgConfig) cmdMaintenance(args []string) error {
 	fs := flag.NewFlagSet("maintenance", flag.ContinueOnError)
 	fs.Usage = func() {
-		// FlagSet.Usage has no error result; help is best-effort.
-		_, _ = fmt.Fprintln(fs.Output(), "Usage: g2 maintenance\nInteractive Portage workflow picker (Linux terminal). Opening it performs no privileged action.\nUse j/k or arrow keys, / to filter, Enter to review, p to preview, r to run, q to quit.")
+		fmt.Fprintln(fs.Output(), "Usage: g2 maintenance\nInteractive Portage workflow picker (Linux terminal). Opening it performs no privileged action.\nUse j/k or arrow keys, / to filter, Enter to review, p to preview, r to run, q to quit.")
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {

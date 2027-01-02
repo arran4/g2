@@ -1,0 +1,28 @@
+name: Native terminal workflows
+
+on:
+  pull_request:
+    paths:
+      - 'cmd/g2/lazy*.go'
+      - 'cmd/g2/maintenance*.go'
+      - 'cmd/g2/main.go'
+      - '.github/workflows/lazy.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  native-terminal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Test wizard and existing maintenance terminal
+        run: go test ./cmd/g2 -run '^Test(Lazy|Maintenance)' -count=1 -v
+      - name: Vet command package
+        run: go vet ./cmd/g2
