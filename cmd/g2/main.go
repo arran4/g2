@@ -110,6 +110,8 @@ func main() {
 		err = cfg.cmdMaintenance(fs.Args()[2:])
 	case "lazy":
 		err = cfg.cmdLazy(fs.Args()[2:])
+	case "lazy-use-apply":
+		err = cfg.cmdLazyUseApply(fs.Args()[2:])
 	case "manifest":
 		logPrefix = "generate"
 		err = cfg.cmdManifest(fs.Args()[2:])

@@ -24,6 +24,7 @@ type lazyDiscovery struct {
 	query    func(string, ...string) (string, error)
 	readDir  func(string) ([]fs.DirEntry, error)
 	readFile func(string) ([]byte, error)
+	useRead  func(string) ([]byte, error)
 	mounts   func() (map[string]lazyMount, error)
 }
 
