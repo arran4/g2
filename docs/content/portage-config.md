@@ -52,6 +52,11 @@ uses synthetic package metadata.
 
 ![Native daily update wizard](../images/g2-lazy-daily.png)
 
+Package USE inspection requires Gentoolkit. Inherit/enable/disable applies only to
+a separate G2-managed package-specific configuration file after explicit confirmation;
+masked/forced flags remain read-only. Eselect discovers installed modules and their
+available operations rather than guessing module settings.
+
 The optional boot/EFI cleanup only applies to mounts created by that run and
 requires approval. Read the [manual reference](../reference/#lazy) for details.
 

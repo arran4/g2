@@ -88,6 +88,9 @@ choose, and r to run the visible plan. Native Portage ask prompts remain in cont
 Search locally installed repository metadata for packages (name, complete atom, or description).
 Partial category matches have lower priority than package-name matches; exact categories are
 supported. The screenshots show real TUI output using synthetic Portage metadata.
+Inspect package USE flags with Gentoolkit and manage only G2's dedicated package.use
+file if supported; return to the merge plan separately. Eselect uses the installed
+module's help and numbered choices to guide native list/show/read/set commands.
 
 ![Native package search](docs/static/images/g2-lazy-packages.png)
 

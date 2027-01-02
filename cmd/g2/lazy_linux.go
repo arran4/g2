@@ -78,7 +78,12 @@ func runLazyTUI() error {
 	}
 	t := &maintenanceTerminal{in: os.Stdin, out: os.Stdout}
 	root := os.Geteuid() == 0
-	d := lazyDiscovery{query: actualLazyQuery, readDir: os.ReadDir, readFile: os.ReadFile, mounts: actualLazyMounts}
+	d := lazyDiscovery{query: actualLazyQuery, readDir: os.ReadDir, readFile: os.ReadFile, mounts: actualLazyMounts, useRead: func(path string) ([]byte, error) {
+		if err := lazySafeUseDir(lazyUseDir); err != nil {
+			return nil, err
+		}
+		return lazySafeUseRead(path)
+	}}
 	r := lazyRunner{root: root, out: os.Stdout, mounts: actualLazyMounts, run: func(program string, args []string) int {
 		return foregroundMaintenanceCommand(os.Stdin, os.Stdout, os.Stderr, program, args)
 	}, confirmUnmount: func(m lazyMount) bool {
@@ -107,7 +112,8 @@ func runLazyUI(t *maintenanceTerminal, r lazyRunner, d lazyDiscovery, external f
 			resultErr = err
 		}
 	}()
-	u := lazyUI{screen: "home", discovery: d, root: r.root}
+	self, _ := os.Executable()
+	u := lazyUI{screen: "home", discovery: d, root: r.root, self: self}
 	w, h := t.size()
 	render := func() (bool, error) {
 		screen, can := u.render(w, h)
@@ -138,6 +144,7 @@ func runLazyUI(t *maintenanceTerminal, r lazyRunner, d lazyDiscovery, external f
 			}
 			if run || u.external != "" {
 				var p lazyPlan
+				toolScreen := u.screen == "use-flags" || u.screen == "eselect-plan"
 				if run {
 					_, can = u.render(w, h)
 					if !can {
@@ -159,16 +166,27 @@ func runLazyUI(t *maintenanceTerminal, r lazyRunner, d lazyDiscovery, external f
 					}
 					// Re-read actual sets/repositories/mounts and ensure the plan is the same
 					// one that was visible, not a changed plan silently executed after waiting.
-					fresh := d.inventory()
-					updated, e := lazyBuildPlan(u.settings, fresh)
-					if e != nil || !reflect.DeepEqual(p, updated) {
-						u.host = fresh
-						u.message = "Host state changed or could not be reverified; review the refreshed plan"
-						can, err = render()
-						if err != nil {
-							return err
+					if toolScreen {
+						if e := u.reverifyTool(p); e != nil {
+							u.message = e.Error()
+							can, err = render()
+							if err != nil {
+								return err
+							}
+							continue
 						}
-						continue
+					} else {
+						fresh := d.inventory()
+						updated, e := lazyBuildPlan(u.settings, fresh)
+						if e != nil || !reflect.DeepEqual(p, updated) {
+							u.host = fresh
+							u.message = "Host state changed or could not be reverified; review the refreshed plan"
+							can, err = render()
+							if err != nil {
+								return err
+							}
+							continue
+						}
 					}
 				}
 				if err := t.leave(); err != nil {
@@ -192,7 +210,20 @@ func runLazyUI(t *maintenanceTerminal, r lazyRunner, d lazyDiscovery, external f
 					return err
 				}
 				u.message = ""
-				if run && (u.settings.kind == "sync" || u.settings.kind == "dispatch") && u.last.code == 0 {
+				if run && toolScreen {
+					if u.screen == "use-flags" {
+						u.back()
+						if u.screen == "use-packages" {
+							u.back()
+						}
+					} else {
+						u.back()
+						if u.screen == "eselect-choices" {
+							u.back()
+						}
+					}
+					u.message = u.last.summary
+				} else if run && (u.settings.kind == "sync" || u.settings.kind == "dispatch") && u.last.code == 0 {
 					u.screen = "home"
 					u.stack = nil
 					u.show("post-sync")

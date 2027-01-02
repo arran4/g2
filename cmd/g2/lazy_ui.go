@@ -19,21 +19,30 @@ type lazyGroup struct {
 	rows  []lazyRow
 }
 type lazyUI struct {
-	screen             string
-	stack              []string
-	group, row, scroll int
-	settings           lazySettings
-	host               lazyInventory
-	discovery          lazyDiscovery
-	packages           []lazyCandidate
-	packageErr         error
-	filter             string
-	editing            bool
-	picked             []string
-	message            string
-	last               maintenanceResult
-	external           string
-	root               bool
+	screen                                                                 string
+	stack                                                                  []string
+	group, row, scroll                                                     int
+	settings                                                               lazySettings
+	host                                                                   lazyInventory
+	discovery                                                              lazyDiscovery
+	packages                                                               []lazyCandidate
+	packageErr                                                             error
+	filter                                                                 string
+	editing                                                                bool
+	picked                                                                 []string
+	message                                                                string
+	last                                                                   maintenanceResult
+	external                                                               string
+	root                                                                   bool
+	self                                                                   string
+	useAtom                                                                string
+	useFlags                                                               []lazyUseFlag
+	useOriginal                                                            []byte
+	useData                                                                lazyUseData
+	useSelected                                                            map[string]string
+	toolErr, useEditErr                                                    error
+	modules                                                                []string
+	module, moduleHelp, moduleList, moduleAction, moduleValue, moduleLabel string
 }
 
 func (u *lazyUI) show(screen string) {
@@ -75,6 +84,12 @@ func (u *lazyUI) replaceTarget(targets []string) {
 	}
 }
 func (u *lazyUI) currentPlan() (lazyPlan, error) {
+	if u.screen == "use-flags" {
+		return u.usePlan()
+	}
+	if u.screen == "eselect-plan" {
+		return u.eselectPlan()
+	}
 	if u.screen != "options" && u.screen != "target" && u.screen != "packages" && u.screen != "sync-mode" && u.screen != "repos" && u.screen != "mounts" && u.screen != "unmask" && u.screen != "depth" && u.screen != "depth-number" {
 		return lazyPlan{}, fmt.Errorf("select a workflow")
 	}
@@ -102,7 +117,7 @@ func (u *lazyUI) groups() []lazyGroup {
 	switch u.screen {
 	case "home":
 		add("Portage", lazyChoice("Sync + merge · usual update", "Normal sync, then @world with usual defaults", "1", func() { u.start("daily", false) }), lazyChoice("Sync repositories", "Normal, all syncable or selected repositories", "2", func() { u.start("sync", false) }), lazyChoice("Emerge", "Choose Update or Install; no sync by default", "3", func() { u.show("emerge") }), lazyChoice("Dispatch configuration", "Native interactive dispatch-conf", "4", func() { u.start("dispatch", false) }))
-		add("Other tools", lazyChoice("World list editor", "Open existing g2 world tui; no emerge", "7", func() { u.external = "world" }), lazyChoice("Recovery / maintenance", "Existing maintenance picker: depclean, rebuild, resume, information", "8", func() { u.external = "maintenance" }))
+		add("Other tools", lazyChoice("Package USE flags", "Inspect actual effective flags and edit a dedicated package.use file", "5", u.openUsePicker), lazyChoice("Eselect", "Discover installed modules and native operations", "6", u.openEselect), lazyChoice("World list editor", "Open existing g2 world tui; no emerge", "7", func() { u.external = "world" }), lazyChoice("Recovery / maintenance", "Existing maintenance picker: depclean, rebuild, resume, information", "8", func() { u.external = "maintenance" }))
 	case "emerge", "post-sync":
 		add("Emerge", lazyChoice("Update", "Usual deep update defaults; choose a set or package", "1", func() { u.start("update", u.screen == "post-sync") }), lazyChoice("Install", "Package merge, no update or one-shot by default", "2", func() { u.start("install", u.screen == "post-sync") }))
 	case "options":
@@ -120,6 +135,9 @@ func (u *lazyUI) groups() []lazyGroup {
 			add("Repository sync", lazyChoice("Mode: "+s.sync, "Normal, all syncable, selected", "y", func() { u.show("sync-mode") }))
 		} else {
 			add("Command", lazyRow{label: "dispatch-conf", detail: "Native interactive config review"})
+		}
+		if (s.kind == "install" || s.kind == "update") && len(s.targets) == 1 && lazyBareAtom.MatchString(s.targets[0]) {
+			add("Package configuration", lazyChoice("Inspect / edit USE flags", "Controls only a dedicated package.use file; return to the merge plan", "U", func() { u.openUse(s.targets[0]) }))
 		}
 		if !u.root {
 			add("After commands", lazyCheck("Desktop notification", "Report actual outcome, not assumed success", "N", &s.notify))
@@ -204,6 +222,77 @@ func (u *lazyUI) groups() []lazyGroup {
 				u.message = "Select package(s) first"
 			}
 		}))
+	case "use-packages":
+		var rows []lazyRow
+		for _, p := range lazyRank(u.packages, u.filter) {
+			candidate := p
+			rows = append(rows, lazyChoice(p.atom, p.description, "", func() { u.openUse(candidate.atom) }))
+		}
+		if len(rows) == 0 {
+			rows = append(rows, lazyRow{label: "No matching packages", detail: fmt.Sprint(u.packageErr)})
+		}
+		add("Select one package", rows...)
+	case "use-flags":
+		var rows []lazyRow
+		for _, flag := range u.useFlags {
+			f := flag
+			state := u.useSelected[f.name]
+			setting := map[string]string{"": "inherit", "+": "enable", "-": "disable"}[state]
+			detail := "effective " + f.effective + "; G2 " + setting + " · " + f.description
+			row := lazyRow{label: f.name, detail: detail}
+			if f.effective != "M" && f.effective != "F" && u.useEditErr == nil {
+				row.toggleFn = func() {
+					switch u.useSelected[f.name] {
+					case "":
+						u.useSelected[f.name] = "+"
+					case "+":
+						u.useSelected[f.name] = "-"
+					default:
+						delete(u.useSelected, f.name)
+					}
+				}
+			}
+			rows = append(rows, row)
+		}
+		if len(rows) == 0 {
+			rows = append(rows, lazyRow{label: "Flags unavailable", detail: fmt.Sprint(u.toolErr)})
+		}
+		add("USE "+u.useAtom+" · M masked / F forced · Space cycles G2 setting", rows...)
+		add("Managed file", lazyRow{label: lazyUseFile, detail: "Inherit removes only a G2 override; other Portage settings remain."})
+		if u.useEditErr != nil {
+			add("Read only", lazyRow{label: "Editing unavailable", detail: fmt.Sprint(u.useEditErr)})
+		}
+	case "eselect":
+		var rows []lazyRow
+		for _, module := range u.modules {
+			m := module
+			rows = append(rows, lazyChoice(m, "Installed module", "", func() { u.openModule(m) }))
+		}
+		if len(rows) == 0 {
+			rows = append(rows, lazyRow{label: "No modules found", detail: fmt.Sprint(u.toolErr)})
+		}
+		add("Installed eselect modules", rows...)
+	case "eselect-module":
+		var rows []lazyRow
+		for _, a := range []string{"list", "show", "read", "set", "help"} {
+			action := a
+			if action == "help" || lazyHelpAction(u.moduleHelp, action) {
+				rows = append(rows, lazyChoice(action, "Native "+u.module+" "+action, "", func() { u.selectEselect(action) }))
+			}
+		}
+		add("Module "+u.module, rows...)
+	case "eselect-choices":
+		var rows []lazyRow
+		for _, choice := range lazyEselectChoices(u.moduleList) {
+			c := choice
+			rows = append(rows, lazyChoice(c.number+" "+c.label, "Discovered choice", "", func() { u.moduleValue = c.number; u.moduleLabel = c.label; u.show("eselect-plan") }))
+		}
+		if len(rows) == 0 {
+			rows = append(rows, lazyRow{label: "No numbered choices", detail: "Use native module help for other arguments"})
+		}
+		add("Choose "+u.moduleAction+" target", rows...)
+	case "eselect-plan":
+		add("Module "+u.module, lazyRow{label: u.moduleAction + " " + u.moduleLabel, detail: "r runs exact native command"})
 	case "mounts":
 		var rows []lazyRow
 		for _, target := range []string{"/boot", "/efi", "/boot/efi"} {
@@ -308,7 +397,7 @@ func (u *lazyUI) key(key string) (run, quit bool) {
 		u.back()
 		return false, false
 	case "r":
-		if u.screen == "options" {
+		if u.screen == "options" || u.screen == "use-flags" || u.screen == "eselect-plan" {
 			return true, false
 		}
 	case "?":
@@ -317,7 +406,7 @@ func (u *lazyUI) key(key string) (run, quit bool) {
 		}
 		return false, false
 	case "/":
-		if u.screen == "packages" {
+		if u.screen == "packages" || u.screen == "use-packages" {
 			u.editing = true
 			return false, false
 		}
@@ -497,7 +586,7 @@ func (u *lazyUI) render(w, h int) (string, bool) {
 	if w < 70 {
 		header[1] = "Tab/Shift-Tab groups · ↑↓ move · Space/Enter"
 	}
-	if u.screen == "packages" || u.screen == "depth-number" {
+	if u.screen == "packages" || u.screen == "use-packages" || u.screen == "depth-number" {
 		header = append(header, "Filter/input: "+u.filter+map[bool]string{true: "_", false: ""}[u.editing])
 	}
 	footer := []string{"-- EXACT COMMAND (live) " + strings.Repeat("-", max(0, w-24)), "r: run plan | /: filter | ?: help | Esc: back | Ctrl-C: exit"}
@@ -509,7 +598,7 @@ func (u *lazyUI) render(w, h int) (string, bool) {
 		footer = append(footer, msg)
 	}
 	budget := h - len(header) - len(footer) - 1
-	canRun := err == nil && u.screen == "options" && len(plan) <= budget-3
+	canRun := err == nil && (u.screen == "options" || u.screen == "use-flags" || u.screen == "eselect-plan") && len(plan) <= budget-3
 	if len(plan) > budget-3 {
 		plan = append(slices.Clone(plan[:max(0, budget-4)]), "... Enlarge terminal to display complete plan; Run blocked")
 	}
