@@ -199,6 +199,8 @@ The first validates required entries, structure, and hash formats without re-dow
 
 When authoritative sources are known, `g2 manifest verify --fix app-misc/example` can update missing entries. Use `--clean` only once you have checked retained ebuilds and no source resolution is uncertain. Hashes prove downloaded bytes match the recorded bytes, not that the source publisher was authentic.
 
+To generate records without modifying an existing Manifest, use `g2 manifest generate --type DIST URL`, optionally `--name FILENAME` for a rename and `--output PATH` for atomic output. With no type, a single file produces just filename, byte size and hashes. Local files are accepted too. `g2 manifest generate --ebuild PACKAGE.ebuild` produces sorted DIST-only records from a statically resolvable local or remote ebuild, or supply an expanded list with `--src-uri 'URL -> FILENAME'`. No downloaded distfiles are retained. Unresolved/eclass sources or ambiguous different URLs with the same name fail without partial output. Use `verify` separately to check package completeness.
+
 To supply a known archive URL directly, use `g2 manifest upsert-from-url URL FILENAME PACKAGE_DIRECTORY` (downloads and updates that Manifest).
 
 ## Maintain associated files

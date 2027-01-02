@@ -44,8 +44,10 @@ func (m *Manifest) String() string {
 
 func (e *ManifestEntry) String() string {
 	var sb strings.Builder
-	sb.WriteString(e.Type)
-	sb.WriteString(" ")
+	if e.Type != "" {
+		sb.WriteString(e.Type)
+		sb.WriteString(" ")
+	}
 	sb.WriteString(e.Filename)
 	sb.WriteString(" ")
 	sb.WriteString(strconv.FormatInt(e.Size, 10))

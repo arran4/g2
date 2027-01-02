@@ -111,6 +111,32 @@ func newManifestHasher(algorithm string) (hash.Hash, error) {
 	}
 }
 
+// ChecksumReader streams bytes once through all requested Manifest hashers.
+func ChecksumReader(r io.Reader, hashes []string) (*Checksums, error) {
+	if len(hashes) == 0 {
+		return nil, fmt.Errorf("at least one Manifest hash is required")
+	}
+	writers := make([]io.Writer, 0, len(hashes))
+	hashers := make(map[string]hash.Hash)
+	for _, algorithm := range hashes {
+		h, err := newManifestHasher(algorithm)
+		if err != nil {
+			return nil, err
+		}
+		writers = append(writers, h)
+		hashers[algorithm] = h
+	}
+	size, err := io.Copy(io.MultiWriter(writers...), r)
+	if err != nil {
+		return nil, err
+	}
+	checksums := &Checksums{Size: size, Hashes: make(map[string]string)}
+	for name, h := range hashers {
+		checksums.Hashes[name] = fmt.Sprintf("%x", h.Sum(nil))
+	}
+	return checksums, nil
+}
+
 func DownloadAndChecksum(url string, hashes []string) (*Checksums, error) {
 	resp, err := http.Get(url)
 	if err != nil {

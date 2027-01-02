@@ -87,6 +87,20 @@ g2 manifest <subcommand> [flags]
 
 **Subcommands:**
 
+#### `generate`
+
+Stream a single local file or HTTP(S) URL to produce a checksum record on stdout without retaining downloaded bytes. Supply `--type AUX|DIST|EBUILD|MISC` for a Gentoo Manifest record; omit it for the filename, byte size and hashes alone (not a complete Manifest entry). `--name` overrides the source basename, including an AUX path relative to `files/`. Use `--output PATH` to replace that path atomically after all inputs succeed; stdout is the default. Hash flags are specified before the subcommand (BLAKE2B and SHA512 by default).
+
+```bash
+g2 manifest generate --type DIST --name example.tar.gz https://example.com/download
+g2 manifest generate example.tar.gz
+g2 manifest generate --type AUX --name sub/example.patch files/sub/example.patch
+g2 manifest generate --ebuild --output Manifest example-1.0.ebuild
+g2 manifest generate --src-uri 'https://example.com/archive -> example.tar.gz'
+```
+
+Flags precede the source. The ebuild mode accepts a versioned local or HTTP(S) ebuild and emits **DIST entries only**, including all statically known USE branches and rename targets. It parses without shell execution, rejects unresolved eclass/dynamic sources, and accepts an explicitly expanded `--src-uri` as a fallback. Remote distfiles must use HTTP(S); ambiguous different URLs for the same filename are rejected rather than guessing which mirror to trust. No existing Manifest is read or merged. Download, parsing or checksum errors exit non-zero without producing partial records or replacing output.
+
 #### `upsert-from-url`
 
 Updates or inserts a `Manifest` entry for a file downloaded from a URL. This command streams the file, calculates the specified checksums, and updates the `Manifest` file in the specified directory (or specific file path).
